@@ -1,5 +1,6 @@
 import { Rng } from '../core/rng';
 import { BUILDING_DEFS, BuildingDef, BuildingId, DECORATIVE_BUILDINGS } from '../game/buildings';
+import { BASE_TIERS, BaseTierDef } from '../game/baseTiers';
 import { Battlefield, BaseSite, TownSite } from './battlefield';
 import { CityPlan } from './city';
 import * as D from '../core/dmath';
@@ -41,15 +42,29 @@ class Layout {
     return true;
   }
 
-  /** Place if it doesn't overlap anything already placed or sit in water. Returns success. */
-  tryPlace(p: BuildingPlacement, gap = 1): boolean {
-    if (!this.fits(p.x, p.z, BUILDING_DEFS[p.building].radius, gap)) return false;
+  /** Keep a production building's lot and the apron at its door clear without building it. */
+  reserveProducer(p: BuildingPlacement): void {
+    const r = BUILDING_DEFS[p.building].radius;
+    const ahead = r + APRON_RADIUS;
+    this.reserve(p.x, p.z, r + 1);
+    this.reserve(p.x + D.cos(p.heading) * ahead, p.z - D.sin(p.heading) * ahead, APRON_RADIUS);
+  }
+
+  /** Take a placement back out (a tier's fewer towers, see layoutBase). */
+  remove(p: BuildingPlacement): void {
+    const i = this.placements.indexOf(p);
+    if (i >= 0) this.placements.splice(i, 1);
+  }
+
+  /** Place if it doesn't overlap anything already placed or sit in water (or, with `reserved`, on ground kept clear). Returns success. */
+  tryPlace(p: BuildingPlacement, gap = 1, reserved = true): boolean {
+    if (!this.fits(p.x, p.z, BUILDING_DEFS[p.building].radius, gap, reserved)) return false;
     this.placements.push(p);
     return true;
   }
 
   /** Whether a building of this radius would fit here: on the map, dry, clear of the rest. */
-  fits(x: number, z: number, r: number, gap = 1): boolean {
+  fits(x: number, z: number, r: number, gap = 1, reserved = true): boolean {
     if (!this.field.contains(x, z, r + 1)) return false;
     for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
       if (this.field.isWater(x + dx, z + dz)) return false;
@@ -60,12 +75,18 @@ class Layout {
       const or = BUILDING_DEFS[o.building].radius;
       if (D.hypot(o.x - x, o.z - z) < r + or + gap) return false;
     }
-    for (const o of this.reserved) {
+    for (const o of reserved ? this.reserved : []) {
       if (D.hypot(o.x - x, o.z - z) < r + o.r) return false;
     }
     return true;
   }
 }
+
+/** A fort's wall (see BaseTierDef.walls) runs this far round either side of the front, in radians. */
+const WALL_REACH = 1.5;
+/** Its gates, in front of the barracks' and factory's doors (by angle from the front), and how wide. */
+const GATES = [-0.45, 0.45];
+const GATE_WIDTH = 7;
 
 /** What a side's doctrine adds to its base (see DoctrineDef). */
 export interface BaseExtras {
@@ -81,9 +102,10 @@ export interface BaseExtras {
  * (plus the doctrine's signature building toward the back, or on the shore
  * for a coastal one), guard towers on the perimeter facing the enemy, and
  * houses filling gaps. A lane through the middle is kept clear so units can
- * drive out.
+ * drive out. `tier` (see game/baseTiers.ts) leaves parts out or adds more:
+ * the usual, 'developed', is the standard base.
  */
-export function layoutBase(field: Battlefield, site: BaseSite, rng: Rng, extras: BaseExtras = {}): BuildingPlacement[] {
+export function layoutBase(field: Battlefield, site: BaseSite, rng: Rng, extras: BaseExtras = {}, tier: BaseTierDef = BASE_TIERS.developed): BuildingPlacement[] {
   const layout = new Layout(field);
   // Heading toward the enemy: toward the middle of the map, squared to it. On a two-sided map that's the
   // first side's base facing east and the second's west; with more sides, a base on the far side of the
@@ -99,35 +121,71 @@ export function layoutBase(field: Battlefield, site: BaseSite, rng: Rng, extras:
     z: site.z - D.sin(forward + angle) * dist,
   });
 
-  layout.tryPlaceProducer({ building: 'hq', faction: f, ...at(Math.PI, 5), heading: forward });
-  layout.tryPlaceProducer({ building: 'barracks', faction: f, ...at(0.75, 8), heading: forward });
+  if (tier.hq) layout.tryPlaceProducer({ building: 'hq', faction: f, ...at(Math.PI, 5), heading: forward });
+  // Without a barracks its lot stays empty, so the towers and wall go where they would have.
+  const barracks: BuildingPlacement = { building: 'barracks', faction: f, ...at(0.75, 8), heading: forward };
+  if (tier.barracks) layout.tryPlaceProducer(barracks);
+  else layout.reserveProducer(barracks);
   layout.tryPlaceProducer({ building: 'factory', faction: f, ...at(-0.75, 8.5), heading: forward });
-  layout.tryPlaceProducer({ building: 'mechbay', faction: f, ...at(Math.PI - 0.9, 10), heading: forward });
+  if (tier.mechbay) layout.tryPlaceProducer({ building: 'mechbay', faction: f, ...at(Math.PI - 0.9, 10), heading: forward });
   // The doctrine's signature building: on the shore if it's coastal and there is one, else in the first free spot round the back.
-  let signature = extras.signature;
+  let signature = tier.signature ? extras.signature : undefined;
   if (signature && (BUILDING_DEFS[signature] as BuildingDef).coastal) {
     const shore = findShore(field, site, BUILDING_DEFS[signature].radius, (x, z, r) => layout.fits(x, z, r));
     if (shore) layout.tryPlaceProducer({ building: signature, faction: f, ...shore });
     signature = shore ? undefined : extras.inland;
   }
+  const back = [[Math.PI + 0.9, 10], [Math.PI + 1.6, 9], [Math.PI - 1.6, 9], [Math.PI, 12], [1.6, 10], [-1.6, 10]];
   if (signature) {
-    for (const [angle, dist] of [[Math.PI + 0.9, 10], [Math.PI + 1.6, 9], [Math.PI - 1.6, 9], [Math.PI, 12], [1.6, 10], [-1.6, 10]]) {
+    for (const [angle, dist] of back) {
       if (layout.tryPlaceProducer({ building: signature, faction: f, ...at(angle, dist), heading: forward })) break;
+    }
+  }
+  // A capital's second factory: in the first free spot round the flanks and the back (the outskirts, if that's full).
+  for (let n = 1; n < tier.factories; n++) {
+    search: for (const dist of [10, 12, 13.5]) {
+      for (let k = 0; k <= 8; k++) {
+        for (const angle of [1.2 + k * 0.25, -1.2 - k * 0.25]) {
+          if (layout.tryPlaceProducer({ building: 'factory', faction: f, ...at(angle, dist), heading: forward })) break search;
+        }
+      }
     }
   }
   // Towers across the front. The barracks' and factory's aprons usually leave room for only the
   // middle one of the first three (which the balance was tuned with); extra ones go round the flanks.
-  const towers = [-0.55, 0, 0.55, -1.1, 1.1, -1.65, 1.65].slice(0, 3 + (extras.extraTowers ?? 0));
-  for (const a of towers) {
-    layout.tryPlace({ building: 'tower', faction: f, ...at(a, site.radius - 1), heading: forward });
+  if (tier.towers !== null) {
+    const towers = [-0.55, 0, 0.55, -1.1, 1.1, -1.65, 1.65, -0.85, 0.85, -1.4, 1.4];
+    const built: BuildingPlacement[] = [];
+    for (const a of towers.slice(0, 3 + (extras.extraTowers ?? 0) + Math.max(0, tier.towers))) {
+      const p: BuildingPlacement = { building: 'tower', faction: f, ...at(a, site.radius - 1), heading: forward };
+      if (layout.tryPlace(p)) built.push(p);
+    }
+    // Fewer than usual: the last ones built come down again.
+    const keep = Math.min(tier.mostTowers ?? Infinity, built.length + Math.min(0, tier.towers));
+    for (const p of built.slice(Math.max(0, keep))) layout.remove(p);
   }
 
   // Houses around the back half of the pad.
-  for (let n = 0; n < 60 && layout.placements.length < 16; n++) {
+  const houses = tier.houses === null ? 16 : layout.placements.length + tier.houses;
+  for (let n = 0; n < 60 && layout.placements.length < houses; n++) {
     const angle = rng.range(Math.PI * 0.45, Math.PI * 1.55);
     const dist = rng.range(6, site.radius);
     const building = rng.pick(DECORATIVE_BUILDINGS);
     layout.tryPlace({ building, faction: f, ...at(angle, dist), heading: forward + rng.pick([0, Math.PI / 2, Math.PI, -Math.PI / 2]) }, 0.8);
+  }
+
+  // A fort's wall: lengths of wall round the front just outside the pad, the towers behind it, with
+  // a gate in front of each of the barracks' and factory's doors (the HQ's units leave by them too).
+  if (tier.walls) {
+    const ring = site.radius + 2.5;
+    const wall = BUILDING_DEFS.citadelWall.radius;
+    // Each length just clear of the last (their footprints are circles; the walls themselves meet).
+    const step = (wall * 2 + 0.1) / ring;
+    const gate = (GATE_WIDTH / 2 + wall) / ring;
+    for (let a = -WALL_REACH; a <= WALL_REACH + 1e-6; a += step) {
+      if (GATES.some((g) => Math.abs(a - g) < gate)) continue;
+      layout.tryPlace({ building: 'citadelWall', faction: f, ...at(a, ring), heading: forward + a }, 0.05, false);
+    }
   }
   return layout.placements;
 }

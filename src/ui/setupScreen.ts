@@ -1,3 +1,4 @@
+import { BASE_TIER_IDS, BASE_TIERS, BaseTier, DEFAULT_BASE_TIER, isBaseTier, isMapEdge, MAP_EDGES } from '../game/baseTiers';
 import { AttackTiming, BaseLayout, CityMode, BattleMode, rampMode, SuperGrowth, BattleSettings, cloneSettings, compactTeams, placementsInUse, defaultFaction, defaultSettings, LIMITS, MAP_SIZES, MapSize, MAX_FACTIONS, TOWN_SIZES, TownSize, tunedUnits, UNIT_IDS, UnitTuning } from '../game/settings';
 import { weaponsOf } from '../game/arsenal';
 import { BIOME_IDS, BIOMES, BiomeId, TOWN_STYLE_IDS, TOWN_STYLES, TownStyle } from '../world/biomes';
@@ -219,6 +220,31 @@ export class SetupScreen {
         if (isStyle(style.value)) this.settings.factions[i].style = style.value;
         this.changed();
       });
+      // What it starts from: a defender's base by tier, or an attacker's camp (see baseTiers.ts), and where.
+      const base = el('select', { class: 'base', 'aria-label': `Side ${i + 1} base` });
+      const tiers = BASE_TIER_IDS.filter((t) => !BASE_TIERS[t].camp);
+      const camps = BASE_TIER_IDS.filter((t) => BASE_TIERS[t].camp);
+      const option = (t: BaseTier) => el('option', { value: t, title: BASE_TIERS[t].blurb }, BASE_TIERS[t].label);
+      const group = (label: string, ids: BaseTier[]) => {
+        const g = el('optgroup', { label });
+        g.append(...ids.map(option));
+        return g;
+      };
+      base.append(group('Base', tiers), group('Forward camp', camps));
+      base.addEventListener('change', () => {
+        const f = this.settings.factions[i];
+        if (isBaseTier(base.value) && base.value !== DEFAULT_BASE_TIER) f.base = base.value;
+        else delete f.base;
+        this.changed();
+      });
+      const edge = el('select', { class: 'edge', 'aria-label': `Side ${i + 1} map edge`, title: 'Which edge of the map its base or camp sits at' });
+      edge.append(el('option', { value: '' }, 'Usual place'), ...MAP_EDGES.map((m) => el('option', { value: m }, `${m[0].toUpperCase()}${m.slice(1)} edge`)));
+      edge.addEventListener('change', () => {
+        const f = this.settings.factions[i];
+        if (isMapEdge(edge.value)) f.edge = edge.value;
+        else delete f.edge;
+        this.changed();
+      });
       const remove = el('button', { type: 'button', class: 'remove', title: 'Remove this side', 'aria-label': `Remove side ${i + 1}` }, '×');
       const lock = el('button', { type: 'button', class: 'lock', 'aria-label': `Lock side ${i + 1} through re-rolls` }, '🔒');
       lock.addEventListener('click', () => {
@@ -251,7 +277,7 @@ export class SetupScreen {
         this.rebuildSides();
         this.changed();
       });
-      row.append(color, name, doctrine, style, team, lock, remove);
+      row.append(color, name, doctrine, style, team, lock, remove, base, edge);
       this.sideList.append(row);
       return () => {
         const n = this.settings.factions.length;
@@ -262,6 +288,9 @@ export class SetupScreen {
         team.value = String(f.team);
         doctrine.value = f.doctrine;
         doctrine.title = DOCTRINES[f.doctrine].blurb;
+        base.value = f.base ?? DEFAULT_BASE_TIER;
+        base.title = BASE_TIERS[f.base ?? DEFAULT_BASE_TIER].blurb;
+        edge.value = f.edge ?? '';
         style.value = f.style;
         style.title = `${STYLES[f.style].name}: ${STYLES[f.style].blurb}`;
         remove.disabled = n <= 2;
@@ -1030,7 +1059,7 @@ export class SetupScreen {
     factions.append(
       list,
       presets,
-      el('p', { class: 'hint' }, 'Sides on the same team are allies and start next to each other. More sides make a bigger map. Each side picks a doctrine, the kind of army it fields (hover over one for what it brings), and a Commander style, how it plays. A locked side (🔒) keeps its doctrine, name and colour through re-rolls.'),
+      el('p', { class: 'hint' }, 'Sides on the same team are allies and start next to each other. More sides make a bigger map. Each side picks a doctrine, the kind of army it fields (hover over one for what it brings), and a Commander style, how it plays. Under it, what it starts from: a base, from a frontier post to a capital (developed is the usual), or an attacking forward camp, and the map edge it sits at. A locked side (🔒) keeps its doctrine, name and colour through re-rolls.'),
       sidesHint,
     );
     slider(factions, 'Team boost', 'evenTeams', 0.05, (s) => s.armies.evenTeams, (s, v) => (s.armies.evenTeams = v), (v) =>
