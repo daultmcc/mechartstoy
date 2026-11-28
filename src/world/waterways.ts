@@ -721,8 +721,8 @@ export function cutBanks(field: Battlefield, bridge: Bridge): void {
   const uz = (bz - az) / len;
   const half = bridge.width / 2;
   const sea = field.seaLevel;
-  const ha = Math.min(deckLine(bridge, 0), field.heightAt(ax, az));
-  const hb = Math.min(deckLine(bridge, 1), field.heightAt(bx, bz));
+  const ha = Math.min(deckLine(bridge, 0), field.deckFoot(ax, az));
+  const hb = Math.min(deckLine(bridge, 1), field.deckFoot(bx, bz));
   const deck = (s: number) => Math.min(deckLine(bridge, s / len), ha + DECK_GRADE * s, hb + DECK_GRADE * (len - s));
   const { cols, rows } = field.config;
   const reach = APPROACH + half + 3;

@@ -643,9 +643,17 @@ export class Battlefield {
     const off = Math.abs((x - b.ax) * dz - (z - b.az) * dx) / length;
     if (off > b.width / 2) return null;
     // Along its line (level, or sloping), ramping down to meet the ground at each end (wherever it is now).
-    const ha = this.heightAt(b.ax, b.az);
-    const hb = this.heightAt(b.bx, b.bz);
-    return Math.min(deckLine(b, t), ha + DECK_GRADE * t * length, hb + DECK_GRADE * (1 - t) * length);
+    return Math.min(deckLine(b, t), this.deckFoot(b.ax, b.az) + DECK_GRADE * t * length, this.deckFoot(b.bx, b.bz) + DECK_GRADE * (1 - t) * length);
+  }
+
+  /**
+   * The ground a bridge's end ramps down to meet: none (Infinity) where the
+   * end's in the water, so a deck that doesn't quite reach the shore stays
+   * up at its line rather than sloping down into the sea.
+   */
+  deckFoot(x: number, z: number): number {
+    const h = this.heightAt(x, z);
+    return h < this.seaLevel ? Infinity : h;
   }
 
   /**

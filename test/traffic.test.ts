@@ -299,6 +299,17 @@ describe('bridge decks', () => {
     expect(f.wingAt(b.bx - b.width / 2 - 0.1, b.bz - 0.6)).toBeNull();
     expect(f.wingAt(b.bx + b.width / 2 + 0.1, b.bz - 0.6)).not.toBeNull();
   });
+
+  it("don't ramp down into the sea where an end stops short of the shore", () => {
+    // The bridge east of Celeste's base on that map ends just short of the next island's shore: its deck used to slope down to the water there, and its end stick back up.
+    const q = 'seed=vnhvff&mode=conquest&terrain=islands&water=0.52&hills=0.91&shape=1.33&forest=0.17&sides=3&team1=2&doc1=lodestar&doc2=rime&team3=1&doc3=verdant';
+    const s = settingsFromParams(new URLSearchParams(q));
+    const f = new Game(hashSeed(s.seed), { settings: s, populate: false, autoSpawn: false }).field;
+    const b = f.bridges.find((x) => Math.abs(x.bx - 16) < 0.5 && Math.abs(x.bz + 8.9) < 0.5)!;
+    expect(b).toBeDefined();
+    expect(f.heightAt(b.bx, b.bz)).toBeLessThan(f.seaLevel);
+    expect(f.deckAlong(b, 1)).toBeCloseTo(deckLine(b, 1), 5);
+  });
 });
 
 describe('bridge traffic', () => {
