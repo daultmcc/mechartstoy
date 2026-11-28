@@ -270,6 +270,14 @@ export const RAMP_MIN = 1;
 export const RAMP_FLARE = 1.6;
 export const WING_MIN = 0.4;
 export const WING_GRADE = 0.5;
+/**
+ * Ground beside a ramp further below its deck than this, at the wing's
+ * widest, falls away (a cliff, or an inlet the bridge lands beside): a wing
+ * there would plunge down it, so that side gets none.
+ */
+export const WING_DROP_OFF = 1.6;
+/** A bridge's ramps' wings at their feet (see Battlefield.rampFlares): at its a end and its b end, each [left, right] (the sides -1 and +1 across it). */
+export type RampFlares = [[number, number], [number, number]];
 
 /**
  * A paved road: a strip of road ground along a line of points (see
@@ -349,7 +357,7 @@ export class Battlefield {
   /** Per cell: the index of the bridge whose ramp wings might be over it (see wingAt), or -1. */
   private readonly wingCell: Int16Array;
   /** Each bridge's open ramp lengths, as of a map version (see openRamps). */
-  private readonly rampCache = new WeakMap<Bridge, { version: number; ends: [number, number]; flares: [number, number] }>();
+  private readonly rampCache = new WeakMap<Bridge, { version: number; ends: [number, number]; flares: RampFlares }>();
   private readonly listeners: MapChangeListener[] = [];
   /** Bumps on every change, for anything that caches what the map looked like. */
   version = 0;
@@ -700,16 +708,17 @@ export class Battlefield {
   }
 
   /**
-   * How far out to each side the wings of a bridge's ramps reach at their
-   * feet, at its a end and its b end (see WING_GRADE): as far as it takes to
-   * meet the ground beside the ramp, which is little where the deck sits on
-   * its bank.
+   * How far out the wings of a bridge's ramps reach at their feet, at its a
+   * end and its b end, each on its left and right (see WING_GRADE): as far as
+   * it takes to meet the ground beside the ramp, which is little where the
+   * deck sits on its bank, and nothing where the ground falls away (see
+   * WING_DROP_OFF).
    */
-  rampFlares(b: Bridge): [number, number] {
+  rampFlares(b: Bridge): RampFlares {
     return this.ramps(b).flares;
   }
 
-  private ramps(b: Bridge): { ends: [number, number]; flares: [number, number] } {
+  private ramps(b: Bridge): { ends: [number, number]; flares: RampFlares } {
     const hit = this.rampCache.get(b);
     if (hit && hit.version === this.version) return hit;
     const dx = b.bx - b.ax;
@@ -730,7 +739,7 @@ export class Battlefield {
     };
     const ends: [number, number] = [open(0), open(1)];
     // Along the foot half of each open ramp, how wide a wing has to be to meet the ground beside it no steeper than WING_GRADE.
-    const flare = (end: 0 | 1) => {
+    const flare = (end: 0 | 1, side: -1 | 1) => {
       const opened = ends[end];
       if (opened <= 0) return 0;
       let foot = WING_MIN;
@@ -742,19 +751,22 @@ export class Battlefield {
         if (deck === null) continue;
         // The wing narrows towards the railing, so further up it takes that much more at the foot.
         const left = 1 - s / opened;
-        for (const side of [-1, 1]) {
-          let w = WING_MIN;
-          for (; w < RAMP_FLARE; w += 0.2) {
-            const reach = (b.width / 2 + w) / length;
-            const ground = Math.max(this.heightAt(x + dz * reach * side, z - dx * reach * side), this.seaLevel);
-            if (Math.abs(deck - ground) <= WING_GRADE * w) break;
-          }
-          foot = Math.max(foot, w / left);
-        }
+        const groundAt = (w: number) => {
+          const reach = (b.width / 2 + w) / length;
+          return Math.max(this.heightAt(x + dz * reach * side, z - dx * reach * side), this.seaLevel);
+        };
+        if (deck - groundAt(RAMP_FLARE) > WING_DROP_OFF) return 0;
+        let w = WING_MIN;
+        for (; w < RAMP_FLARE; w += 0.2) if (Math.abs(deck - groundAt(w)) <= WING_GRADE * w) break;
+        foot = Math.max(foot, w / left);
       }
       return Math.min(RAMP_FLARE, foot);
     };
-    const entry = { version: this.version, ends, flares: [flare(0), flare(1)] as [number, number] };
+    const flares: RampFlares = [
+      [flare(0, -1), flare(0, 1)],
+      [flare(1, -1), flare(1, 1)],
+    ];
+    const entry = { version: this.version, ends, flares };
     this.rampCache.set(b, entry);
     return entry;
   }
@@ -797,8 +809,9 @@ export class Battlefield {
     if (out <= 0) return null;
     const [ea, eb] = this.openRamps(b);
     const [fa, fb] = this.rampFlares(b);
+    const across = signed > 0 ? 1 : 0;
     // Along whichever ramp the point is beside, from that ramp's foot.
-    const [s, open, foot] = t * length < ea ? [t * length, ea, fa] : (1 - t) * length < eb ? [(1 - t) * length, eb, fb] : [0, 0, 0];
+    const [s, open, foot] = t * length < ea ? [t * length, ea, fa[across]] : (1 - t) * length < eb ? [(1 - t) * length, eb, fb[across]] : [0, 0, 0];
     if (open <= 0) return null;
     const flare = foot * (1 - s / open);
     if (out >= flare) return null;

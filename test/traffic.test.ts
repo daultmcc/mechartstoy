@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Ai, Mover, Tilt, Transform } from '../src/game/components';
 import { Game } from '../src/game/game';
+import { hashSeed } from '../src/core/rng';
+import { settingsFromParams } from '../src/ui/settingsUrl';
 import { defaultSettings } from '../src/game/settings';
 import { spawnUnit } from '../src/game/spawn';
 import { UNIT_DEFS } from '../src/game/units';
@@ -277,10 +279,25 @@ describe('bridge decks', () => {
   it("have ramps' wings only as wide as it takes to meet the ground beside them", () => {
     // Banks level with the deck: the ramps hardly climb, so their wings are small.
     const flat = banks(1.3, 1.3).field;
-    for (const w of flat.rampFlares(flat.bridges[0])) expect(w).toBeLessThan(RAMP_FLARE * 0.6);
+    for (const w of flat.rampFlares(flat.bridges[0]).flat()) expect(w).toBeLessThan(RAMP_FLARE * 0.6);
     // Low banks under a deck at its usual clearance: they climb, so they're wide.
     const low = banks(0.3, 0.3).field;
-    for (const w of low.rampFlares(low.bridges[0])) expect(w).toBeGreaterThan(RAMP_FLARE * 0.6);
+    for (const w of low.rampFlares(low.bridges[0]).flat()) expect(w).toBeGreaterThan(RAMP_FLARE * 0.6);
+  });
+
+  it("give a ramp no wing on a side where the ground falls away", () => {
+    // Celeste's bridge to the middle island lands beside an inlet: its wing on that side used to plunge down into it.
+    const q = 'seed=vnhvff&mode=conquest&terrain=islands&water=0.52&hills=0.91&shape=1.33&forest=0.17&sides=3&team1=2&doc1=lodestar&doc2=rime&team3=1&doc3=verdant';
+    const s = settingsFromParams(new URLSearchParams(q));
+    const f = new Game(hashSeed(s.seed), { settings: s, populate: false, autoSpawn: false }).field;
+    const b = f.bridges.find((x) => Math.abs(x.ax + 15.75) < 0.5 && Math.abs(x.bz - 4.25) < 0.5)!;
+    expect(b).toBeDefined();
+    const [, [west, east]] = f.rampFlares(b);
+    expect(west).toBe(0);
+    expect(east).toBeGreaterThan(0);
+    // Nothing beside the deck there on the inlet's side, and the other side's wing still meets the ground.
+    expect(f.wingAt(b.bx - b.width / 2 - 0.1, b.bz - 0.6)).toBeNull();
+    expect(f.wingAt(b.bx + b.width / 2 + 0.1, b.bz - 0.6)).not.toBeNull();
   });
 });
 

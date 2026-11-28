@@ -811,11 +811,11 @@ function buildBridge(field: Battlefield, bridge: Bridge): THREE.Group {
   ts.add(Math.max(0, 1 - eb / length));
   const stations = [...ts].sort((a, b) => a - b).filter((t, k, all) => k === 0 || t - all[k - 1] > 0.02 / length);
   const [fa, fb] = field.rampFlares(bridge);
-  const flareAt = (t: number) => {
+  const flareAt = (t: number, k: 0 | 1) => {
     const sa = t * length;
     const sb = (1 - t) * length;
-    if (sa < ea) return fa * (1 - sa / ea);
-    if (sb < eb) return fb * (1 - sb / eb);
+    if (sa < ea) return fa[k] * (1 - sa / ea);
+    if (sb < eb) return fb[k] * (1 - sb / eb);
     return 0;
   };
   interface Station {
@@ -834,15 +834,16 @@ function buildBridge(field: Battlefield, bridge: Bridge): THREE.Group {
     const z = bridge.az + dz * t;
     const y = field.deckAlong(bridge, t);
     const wet = field.isWater(x, z);
-    const flare = flareAt(t);
     const edge: P3[] = [];
     const foot: P3[] = [];
     const wing: P3[] = [];
     for (const side of [-1, 1]) {
+      const flare = flareAt(t, side < 0 ? 0 : 1);
       const ex = x + nx * side * half;
       const ez = z + nz * side * half;
       edge.push([ex, y, ez]);
-      foot.push([ex, wet ? y - SLAB : Math.min(y - SLAB, field.heightAt(ex, ez) - 0.3), ez]);
+      // Over water (under the deck's edge, even where its middle's on land), a fascia; over land, a wall down into it.
+      foot.push([ex, wet || field.isWater(ex, ez) ? y - SLAB : Math.min(y - SLAB, field.heightAt(ex, ez) - 0.3), ez]);
       const wx = x + nx * side * (half + flare);
       const wz = z + nz * side * (half + flare);
       wing.push(flare > 0.01 ? [wx, Math.min(y, groundAt(wx, wz)), wz] : edge[edge.length - 1]);
