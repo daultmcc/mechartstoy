@@ -6,6 +6,7 @@ import { TownStyle } from '../world/biomes';
 import { BattlefieldConfig, DEFAULT_BATTLEFIELD, OutpostKind, seatsFit } from '../world/battlefield';
 import { BiomeId } from '../world/biomes';
 import { BUILDING_DEFS, BuildingDef, BuildingId } from './buildings';
+import { BaseTier, MapEdge } from './baseTiers';
 import { FACTIONS, FactionDef, MAX_FACTIONS } from './factions';
 import { trimFor } from './identity';
 import { UNIT_DEFS, UnitCategory, UnitDef, UnitId } from './units';
@@ -86,6 +87,14 @@ export interface FactionSettings {
    * rest are re-rolled round it. Its team is still dealt out with the rest.
    */
   locked?: boolean;
+  /**
+   * What it starts with (see baseTiers.ts): a defender's base by its
+   * development tier, or an attacker's forward camp. Unset is the standard
+   * base ('developed').
+   */
+  base?: BaseTier;
+  /** The map edge its base or camp sits at (see world/battlefield.ts edgeSpot). Unset is its usual seat. */
+  edge?: MapEdge;
 }
 
 export interface BattleSettings {
@@ -492,6 +501,7 @@ export function battlefieldConfig(s: BattleSettings): BattlefieldConfig {
     seaLevel,
     seats,
     places,
+    edges: seats.some((f) => s.factions[f].edge) ? seats.map((f) => s.factions[f].edge ?? null) : null,
     outposts: outpostCount(s),
     hill: s.mode === 'hill',
     outpostKinds: s.map.outpostKinds.length > 0 ? s.map.outpostKinds : ['supply'],

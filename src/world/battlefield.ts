@@ -1,3 +1,4 @@
+import type { MapEdge } from '../game/baseTiers';
 import { createNoise2D } from 'simplex-noise';
 import { Rng } from '../core/rng';
 import { BiomeId, TownStyle } from './biomes';
@@ -71,6 +72,8 @@ export interface BattlefieldConfig {
    * (-1 to 1), or null to place them round the map's edge (see seatPoint).
    */
   places: { x: number; z: number }[] | null;
+  /** Per seat, the map edge its base is sent to (see edgeSpot), null to leave it where it would be; null for none. */
+  edges: (MapEdge | null)[] | null;
   /** Towns' and outposts' positions, in the same fractions, or null to place them automatically (towns then go by `towns`, outposts by `outposts`). */
   townPlaces: { x: number; z: number }[] | null;
   outpostPlaces: { x: number; z: number }[] | null;
@@ -111,6 +114,7 @@ export const DEFAULT_BATTLEFIELD: BattlefieldConfig = {
   cityRadius: 0,
   citySprawl: false,
   places: null,
+  edges: null,
   townPlaces: null,
   outpostPlaces: null,
   mountains: 0,
@@ -158,6 +162,29 @@ export function seatsFit(n: number, width: number, depth: number, baseRadius: nu
     }
   }
   return true;
+}
+
+/**
+ * Where a base sent to a map edge goes: the middle of the edge, inset like
+ * the usual seats, or the nearest spot along it that leaves room from
+ * `others` (the bases already placed). If none does, the roomiest.
+ */
+export function edgeSpot(edge: MapEdge, width: number, depth: number, baseRadius: number, others: { x: number; z: number }[]): { x: number; z: number } {
+  const across = edge === 'west' || edge === 'east';
+  const out = (across ? width : depth) / 2 - baseRadius - 6;
+  const reach = Math.max(0, (across ? depth : width) / 2 - baseRadius - 6);
+  const sign = edge === 'west' || edge === 'north' ? -1 : 1;
+  const spot = (t: number) => (across ? { x: sign * out, z: t } : { x: t, z: sign * out });
+  const room = (p: { x: number; z: number }) => Math.min(Infinity, ...others.map((o) => D.hypot(o.x - p.x, o.z - p.z)));
+  let best = spot(0);
+  for (let d = 0; d <= reach; d += 1) {
+    for (const t of d === 0 ? [0] : [d, -d]) {
+      const p = spot(t);
+      if (room(p) >= baseRadius * 2 + BASE_GAP) return p;
+      if (room(p) > room(best)) best = p;
+    }
+  }
+  return best;
 }
 
 export interface BaseSite {
@@ -1127,6 +1154,16 @@ export function generateBattlefield(rng: Rng, config: BattlefieldConfig = DEFAUL
     const at = place ? { x: inside(place.x, width / 2), z: inside(place.z, depth / 2) } : seatPoint(k, seats.length, width, depth, baseRadius, nudge);
     return { faction, ...at, radius: baseRadius, height: 0 };
   });
+  // Bases sent to an edge go there, clear of the bases left where they were.
+  if (config.edges) {
+    const fixed = baseSites.filter((_, k) => !config.edges![k]);
+    baseSites.forEach((site, k) => {
+      const edge = config.edges![k];
+      if (!edge) return;
+      Object.assign(site, edgeSpot(edge, width, depth, baseRadius, fixed));
+      fixed.push(site);
+    });
+  }
   // Indexed by faction, so baseSites[f] is faction f's base.
   baseSites.sort((a, b) => a.faction - b.faction);
 

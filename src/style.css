@@ -894,6 +894,15 @@ body {
   gap: 6px;
 }
 
+/* Each side's base and edge, on a second line under its name. */
+#setup .side .base {
+  grid-column: 2 / 4;
+}
+
+#setup .side .edge {
+  grid-column: 4 / 6;
+}
+
 #setup .side .lock {
   padding: 4px 0;
   filter: grayscale(1);

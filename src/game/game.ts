@@ -6,6 +6,7 @@ import { Battlefield, generateBattlefield } from '../world/battlefield';
 import { NavGrids } from '../world/navGrid';
 import { Prop, scatterProps } from '../world/props';
 import { layoutBase, layoutTown } from '../world/settlements';
+import { baseTierOf } from './baseTiers';
 import { GameEvents, Outcome, SimContext } from './context';
 import { Lanes } from './lanes';
 import { defenceSystem, Sides } from './sides';
@@ -345,7 +346,7 @@ export class Game {
 
   private populate(rng: Rng): void {
     const placements = [
-      ...this.field.baseSites.flatMap((site) => layoutBase(this.field, site, rng, doctrineOf(this.ctx, site.faction))),
+      ...this.field.baseSites.flatMap((site) => layoutBase(this.field, site, rng, doctrineOf(this.ctx, site.faction), baseTierOf(this.settings, site.faction))),
       ...this.field.townSites.flatMap((site) => layoutTown(this.field, site, rng)),
     ];
     for (const p of placements) {
@@ -364,6 +365,6 @@ export class Game {
   private spawnOpeningArmies(): void {
     const picks = this.settings.armies.startingArmy;
     if (picks <= 0) return;
-    for (const site of this.field.baseSites) spawnWave(this.world, this.ctx, site.faction, Math.round(picks * this.ctx.sides.strength[site.faction]), 1);
+    for (const site of this.field.baseSites) spawnWave(this.world, this.ctx, site.faction, Math.round(picks * this.ctx.sides.strength[site.faction] * baseTierOf(this.settings, site.faction).opening), 1);
   }
 }

@@ -1,3 +1,4 @@
+import { DEFAULT_BASE_TIER, isBaseTier, isMapEdge } from '../game/baseTiers';
 import { MAP_TRAIT_IDS } from '../world/traits';
 import { isStyle } from '../game/commander/advice';
 import { DOCTRINE_IDS, isDoctrine } from '../game/doctrines';
@@ -115,6 +116,8 @@ export function settingsToParams(s: BattleSettings): URLSearchParams {
     if (f.doctrine !== def.doctrine) p.set(`doc${i + 1}`, f.doctrine);
     if (f.style !== def.style) p.set(`style${i + 1}`, f.style);
     if (f.locked) p.set(`lock${i + 1}`, '1');
+    if (f.base && f.base !== DEFAULT_BASE_TIER) p.set(`base${i + 1}`, f.base);
+    if (f.edge) p.set(`edge${i + 1}`, f.edge);
   });
   // Variety between battles: vary=size,biome,... and its options.
   const v = s.variety;
@@ -241,6 +244,10 @@ export function applyParams(s: BattleSettings, p: URLSearchParams): void {
     const style = p.get(`style${i + 1}`);
     if (isStyle(style)) f.style = style;
     if (p.get(`lock${i + 1}`) === '1') f.locked = true;
+    const base = p.get(`base${i + 1}`);
+    if (isBaseTier(base) && base !== DEFAULT_BASE_TIER) f.base = base;
+    const edge = p.get(`edge${i + 1}`);
+    if (isMapEdge(edge)) f.edge = edge;
   });
   const vary = p.get('vary');
   if (vary !== null) {
