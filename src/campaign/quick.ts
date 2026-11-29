@@ -26,10 +26,17 @@ import type { BattleReport, SideReport } from './report';
  *   armies; a winning attacker spends under half its army and gets much of
  *   that back, a beaten one spends most of it.
  *
- * The numbers were fitted to 200 real battles (campaign/calibrate.ts,
- * `npm run calibrate`): 100 as Strait campaigns asked for them and 100
- * rolled provinces. Refit them after a balance pass that changes how sieges
- * go.
+ * The numbers were fitted to 1,179 real battles (campaign/calibrate.ts,
+ * `npm run calibrate`): 100 as Strait campaigns asked for them, 100 rolled
+ * provinces, and the 979 battles of 24 whole Strait campaigns fought for
+ * real. Real battles care less about strength than a square law would
+ * (exponent 1), a second army adds little, and a province from development
+ * 2 up has a real base that holds out against one full army more often than
+ * not. Tidewater fights about three times as hard as Armour or Raiders in
+ * these battles, on every kind of ground (it won 88% of the real Strait
+ * campaigns), so it carries that number here until the battles are
+ * rebalanced; doctrines not yet measured count as 1. Refit after a balance
+ * pass that changes how province battles go.
  */
 
 /** Quick-resolve's numbers, in one place so calibration (calibrate.ts) can try others. */
@@ -57,19 +64,23 @@ export interface QuickParams {
   saturation: number;
   /** What each attacking army after the strongest adds, as a share of its weight: armies that come together don't fight as one. */
   join: number;
+  /** How a doctrine fares in campaign battles beyond what the rest explains, attacking or defending (1 for even; missing ones count 1). */
+  doctrine?: Record<string, number>;
 }
 
 /** Fitted to the calibration battles of 2026-11-29 (log-likelihood -127 -> -105 over 200 battles; see the PR), rounded. */
 export const QUICK: QuickParams = {
-  exponent: 1.6,
-  reserveDefence: 2.75,
-  baseFactor: [0.5, 0.9, 1.25, 1.45, 2],
+  exponent: 1,
+  reserveDefence: 3.3,
+  baseFactor: [0.28, 0.78, 2.5, 2.4, 2.4],
   garrison: [0.5, 1, 1.5, 2, 3],
   techEdge: 0.06,
-  camp: { lightCamp: 0.75, camp: 0.75, fullCamp: 1 },
-  cutOff: 0.8,
-  saturation: 24,
-  join: 0.4,
+  camp: { lightCamp: 0.65, camp: 0.7, fullCamp: 1 },
+  cutOff: 0.72,
+  saturation: 38,
+  join: 0.19,
+  // Measured on the Strait only (see above); every other doctrine counts as 1.
+  doctrine: { armour: 1.05, raiders: 0.95, tidewater: 3.2 },
 };
 
 /** The first cut's numbers (PR 3), for comparison. */
@@ -95,13 +106,14 @@ export function weigh(req: BattleRequest, p: QuickParams = QUICK): { defStrength
   const defStrength = req.defender?.strength ?? Math.min(req.reserve, p.reserveDefence);
   const garrison = req.meeting ? 0 : p.garrison[req.province.development];
   const defFactor = req.meeting ? p.camp[campFor(req.defender?.committed ?? 1)] : p.baseFactor[req.province.development];
-  const D = Math.max(0.1, (defStrength + garrison) * defFactor * (req.defender && !req.defender.supplied ? p.cutOff : 1) * tech(req.defender?.nation ?? req.province.owner));
   const defDoctrine = doctrine(req.defender?.nation ?? req.province.owner);
+  const power = (d: string | undefined) => (d && p.doctrine?.[d]) || 1;
+  const D = Math.max(0.1, (defStrength + garrison) * defFactor * (req.defender && !req.defender.supplied ? p.cutOff : 1) * tech(req.defender?.nation ?? req.province.owner) * power(defDoctrine));
   const weights = req.attackers.map((a) => {
     const d = doctrine(a.nation);
     const matchup = d && defDoctrine ? edgeFactor(d, defDoctrine, req.province.band) : 1;
     const s = p.saturation === Infinity ? a.strength : p.saturation * (1 - DM.exp(-a.strength / p.saturation));
-    return s * p.camp[campFor(a.committed)] * (a.supplied ? 1 : p.cutOff) * matchup * tech(a.nation);
+    return s * p.camp[campFor(a.committed)] * (a.supplied ? 1 : p.cutOff) * matchup * tech(a.nation) * power(d);
   });
   const order = [...weights].sort((x, y) => y - x);
   const A = Math.max(0.1, order.reduce((t, w, i) => t + (i === 0 ? w : w * p.join), 0));
@@ -140,21 +152,21 @@ export function quickResolve(req: BattleRequest, rng: Rng): BattleReport {
  */
 export function quickCosts(req: BattleRequest, attackersWin: boolean, rng: Rng): { defender: SideReport; attackers: SideReport[]; withdrew: boolean } {
   if (attackersWin) {
-    // The base fell: it spent a couple of armies, whatever its reserve; the attackers under half of theirs, and kept nearly half of that.
+    // The base fell: it spent one or two armies, whatever its reserve; the attackers about a third of theirs, and kept nearly half of that.
     const attackers = req.attackers.map((a) => {
-      const spent = a.strength * rng.range(0.3, 0.6);
-      return { spent: r2(spent), kept: r2(spent * rng.range(0.25, 0.4)), withdrew: false };
+      const spent = a.strength * rng.range(0.2, 0.47);
+      return { spent: r2(spent), kept: r2(spent * rng.range(0.3, 0.5)), withdrew: false };
     });
-    return { defender: { spent: r2(rng.range(1, 2.6)), kept: 0, withdrew: false }, attackers, withdrew: false };
+    return { defender: { spent: r2(rng.range(0.8, 2.1)), kept: 0, withdrew: false }, attackers, withdrew: false };
   }
-  // The base held: the attackers spent most of what they brought (and got a little back if they pulled out in time); the base about as much.
-  const withdrew = rng.chance(0.45);
+  // The base held: the attackers spent over half of what they brought (and got a little back if they pulled out in time); the base a little less, and kept a quarter of it.
+  const withdrew = rng.chance(0.27);
   const attackers = req.attackers.map((a) => {
-    const spent = a.strength * rng.range(0.6, 0.95);
-    return { spent: r2(spent), kept: r2(withdrew ? spent * rng.range(0.05, 0.17) : 0), withdrew };
+    const spent = a.strength * rng.range(0.35, 0.7);
+    return { spent: r2(spent), kept: r2(withdrew ? spent * rng.range(0.03, 0.14) : 0), withdrew };
   });
-  const spent = attackers.reduce((t, a) => t + a.spent, 0) * rng.range(0.55, 1.05);
-  return { defender: { spent: r2(spent), kept: r2(spent * rng.range(0.12, 0.3)), withdrew: false }, attackers, withdrew };
+  const spent = attackers.reduce((t, a) => t + a.spent, 0) * rng.range(0.5, 0.95);
+  return { defender: { spent: r2(spent), kept: r2(spent * rng.range(0.15, 0.38)), withdrew: false }, attackers, withdrew };
 }
 
 function r2(v: number): number {
