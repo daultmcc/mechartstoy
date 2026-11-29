@@ -211,7 +211,7 @@ function scarsFor(province: Province, req: BattleRequest, factions: FactionSetti
     ...(m.front ? { front: { ...m.front } } : {}),
     ...(m.forts.length ? { forts: m.forts.slice(0, 8).map((f) => ({ ...f })) } : {}),
     ...(towns.length ? { towns } : {}),
-    ...(m.landmarks.length ? { landmarks: m.landmarks.slice(0, 3).map((l) => ({ name: l.name })) } : {}),
+    ...(m.landmarks.length ? { landmarks: m.landmarks.slice(0, 3).map((l) => (l.along === undefined ? { name: l.name } : { name: l.name, along: l.along })) } : {}),
   };
 }
 
