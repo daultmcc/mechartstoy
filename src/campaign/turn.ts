@@ -2,15 +2,17 @@ import type { Rng } from '../core/rng';
 import { aftermath, Aftermath, BROKEN_ARMY } from './aftermath';
 import { checkOrders, MAX_ARMY, NationView, Order, TECH_COST } from './orders';
 import type { BattleRequest } from './province';
-import { quickResolve } from './quick';
+import { quickResolve, winChance } from './quick';
+import { CAMPAIGN_MAPS } from './maps/strait';
 import type { BattleReport } from './report';
-import { Army, armiesIn, battleRequest, Campaign, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, raiseArmy, stream } from './state';
+import { Army, armiesIn, battleRequest, Campaign, TurnRecord, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, raiseArmy, stream } from './state';
 
 /*
  * The turn engine (campaign plan, PR 3). A turn, start to finish:
  *
  * 1. Upkeep: supply traced from each capital, industry into the reserve,
- *    supplied armies reinforced, development rebuilding and heat fading,
+ *    supplied armies reinforced (leaving RESERVE_FLOOR for home defence),
+ *    development rebuilding and heat fading,
  *    a new capital named three turns after one falls.
  * 2. Orders: every nation's decision-maker gets its view and gives orders,
  *    all at once; checkOrders drops the ones that break the rules.
@@ -19,10 +21,11 @@ import { Army, armiesIn, battleRequest, Campaign, MAX_ARMIES_PER_PROVINCE, natio
  * 4. Battles. Every attacked province is one battle, all its attackers on
  *    one team. Two armies attacking each other's provinces meet at the
  *    border instead (a meeting engagement). An army on Evade falls back
- *    from a stronger attack; an army on Screen attacks an enemy army that
- *    has just moved in next to it, before it has a base (a meeting
- *    engagement too). Each battle goes to the resolver (quick-resolve, or a
- *    real battle) and its aftermath is applied.
+ *    from a stronger attack; an army on Screen strikes a weaker enemy army
+ *    that has just moved up next to it (a meeting engagement against that
+ *    army alone, which throws it back but takes no ground). Each battle goes
+ *    to the resolver (quick-resolve, or a real battle) and its aftermath is
+ *    applied.
  * 5. The report, and the winner, if there is one.
  *
  * Deterministic: the same campaign, decision-makers and resolver give the
@@ -46,6 +49,8 @@ export const INDUSTRY_PER_ARMY = 6;
 export const RESERVE_CAP = 10;
 /** Strength a supplied army gains from the reserve each turn. */
 export const REINFORCE = 1;
+/** Reserve that reinforcements leave for home defence. */
+export const RESERVE_FLOOR = 2;
 /** Turns between a battle and each step of development rebuilt. */
 export const REBUILD_EVERY = 4;
 /** Share of a province's heat left after a turn. */
@@ -57,6 +62,8 @@ interface Battle {
   target: string;
   attackers: { army: Army; from: string }[];
   meeting: boolean;
+  /** A screen's strike at an army that just moved up: only that army defends, and the province can't change hands. */
+  prey?: Army;
 }
 
 /** Play one turn: a new campaign state (the one passed in is untouched). */
@@ -77,6 +84,11 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
   }
   const all = c.nations.flatMap((n) => (given.get(n.id) ?? []).map((order) => ({ nation: n.id, order })));
   const army = (id: string) => c.armies.find((a) => a.id === id);
+  const busy = new Set(all.flatMap(({ order }) => (order.type === 'move' || order.type === 'attack' ? [order.army] : [])));
+  const idle: Record<string, number> = {};
+  for (const n of c.nations) if (!n.out) idle[n.id] = c.armies.filter((a) => a.nation === n.id && !busy.has(a.id)).length;
+  const armyCount = c.armies.length;
+  const fought: NonNullable<TurnRecord['battles']> = [];
 
   for (const { order } of all) if (order.type === 'stance') army(order.army)!.stance = order.stance;
   for (const { nation, order } of all) {
@@ -134,17 +146,17 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
       won.meeting = true;
     }
   }
-  // Screens: an army on Screen attacks an enemy army that has just moved in next door, once a turn.
+  // Screens: an army on Screen strikes a weaker enemy army that has just moved in next door, once a turn.
   for (const s of [...c.armies].filter((a) => a.stance === 'screen' && !leaving.has(a.id)).sort(byId)) {
     const prey = c.armies
-      .filter((e) => e.nation !== s.nation && moved.has(e.id) && neighbours(c, s.province).includes(e.province))
+      .filter((e) => e.nation !== s.nation && moved.has(e.id) && e.strength <= s.strength && neighbours(c, s.province).includes(e.province))
       .sort(byId)[0];
     if (!prey) continue;
-    const b = battles.get(prey.province) ?? { target: prey.province, attackers: [], meeting: true };
+    const b = battles.get(prey.province) ?? { target: prey.province, attackers: [], meeting: true, prey };
     b.attackers.push({ army: s, from: s.province });
     battles.set(prey.province, b);
     leaving.add(s.id);
-    lines.push(`${nationOf(c, s.nation).name}'s screen at ${province(c, s.province).name} fell on ${nationOf(c, prey.nation).name} at ${province(c, prey.province).name}.`);
+    if (b.prey && b.attackers.filter((x) => x.army.nation === s.nation).length === 1) lines.push(`${nationOf(c, s.nation).name}'s screen at ${province(c, s.province).name} struck ${nationOf(c, prey.nation).name} moving up to ${province(c, prey.province).name}.`);
   }
 
   // The battles, in map order.
@@ -153,7 +165,8 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
     if (!b) continue;
     const attackers = b.attackers.filter((x) => c.armies.includes(x.army) && x.army.nation !== p.owner);
     if (!attackers.length) continue;
-    let defenders = armiesIn(c, p.id).filter((a) => a.nation === p.owner && !leaving.has(a.id));
+    let defenders = b.prey ? [b.prey].filter((a) => c.armies.includes(a) && a.province === p.id) : armiesIn(c, p.id).filter((a) => a.nation === p.owner && !leaving.has(a.id));
+    if (b.prey && !defenders.length) continue;
     // Evade: a defender outmatched falls back to a province of its own next door, if there is one.
     const attacking = attackers.reduce((t, x) => t + x.army.strength, 0);
     const held = defenders.reduce((t, a) => t + a.strength, 0);
@@ -167,13 +180,15 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
       }
       defenders = defenders.filter((a) => a.province === p.id);
     }
+    if (b.prey && !defenders.length) continue;
     const meeting = b.meeting && defenders.length > 0;
     const req = battleRequest(c, p.id, attackers, meeting, defenders);
     const report = resolve(req, stream(c, 'battle', p.id));
     const out = aftermath(req, report);
-    apply(c, req, out, attackers, defenders, lines);
-    // Its attackers are back (or moved on) and can defend wherever they are now.
-    for (const x of attackers) leaving.delete(x.army.id);
+    apply(c, req, out, attackers, defenders, lines, !!b.prey);
+    fought.push({ province: p.id, attackers: [...new Set(attackers.map((x) => x.army.nation))], defender: req.province.owner, chance: r2(winChance(req)), held: p.owner, meeting, ...(b.prey ? { strike: true } : {}) });
+    // An attacker that fell back home to find it taken since goes on to the nearest province still its nation's.
+    for (const a of [...c.armies]) if (province(c, a.province).owner !== a.nation) fallBack(c, a, a.province);
   }
   crowding(c);
   for (const n of c.nations) if (!n.out && !c.provinces.some((p) => p.owner === n.id) && !c.armies.some((a) => a.nation === n.id)) {
@@ -181,7 +196,7 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
     lines.push(`${n.name} is out of the war.`);
   }
   decide(c, lines);
-  c.log.push({ turn: c.turn, lines });
+  c.log.push({ turn: c.turn, lines, battles: fought, idle, armies: armyCount });
   c.turn++;
   return c;
 }
@@ -223,7 +238,7 @@ export function upkeep(c: Campaign, lines: string[]): void {
     }
     n.industry = r2(Math.min(n.industry, INDUSTRY_PER_ARMY));
     for (const a of c.armies.filter((x) => x.nation === n.id && x.supplied).sort(byId)) {
-      const add = Math.min(REINFORCE, MAX_ARMY - a.strength, n.reserve);
+      const add = Math.min(REINFORCE, MAX_ARMY - a.strength, n.reserve - RESERVE_FLOOR);
       if (add <= 0) continue;
       a.strength = r2(a.strength + add);
       n.reserve = r2(n.reserve - add);
@@ -255,12 +270,17 @@ export function reach(c: Campaign, nation: string): Set<string> {
 }
 
 /** Apply a battle's aftermath to the campaign. */
-function apply(c: Campaign, req: BattleRequest, out: Aftermath, attackers: { army: Army; from: string }[], defenders: Army[], lines: string[]): void {
+function apply(c: Campaign, req: BattleRequest, out: Aftermath, attackers: { army: Army; from: string }[], defenders: Army[], lines: string[], strike = false): void {
   const p = province(c, req.province.id);
-  p.owner = out.province.owner;
-  p.development = out.province.development;
-  p.capital = out.province.capital;
   p.memory = out.province.memory;
+  if (strike) {
+    // A screen's strike: the province stays as it was; a beaten army goes back the way it came.
+    out = { ...out, capitalFell: false, reserveSpent: 0, armies: out.armies.map((a) => (a.fate === 'advances' ? { ...a, fate: 'retreats' } : a)), lines: [] };
+  } else {
+    p.owner = out.province.owner;
+    p.development = out.province.development;
+    p.capital = out.province.capital;
+  }
   if (out.capitalFell) {
     const fallen = nationOf(c, out.previousOwner);
     fallen.capital = null;
@@ -286,7 +306,7 @@ function apply(c: Campaign, req: BattleRequest, out: Aftermath, attackers: { arm
         continue;
       }
       d.strength = r2(share);
-      if (after.fate === 'retreats') fallBack(c, d, p.id);
+      if (after.fate === 'retreats') fallBack(c, d, strike && d.cameFrom ? d.cameFrom : p.id);
     }
   }
   const owner = nationOf(c, out.previousOwner);
@@ -295,7 +315,10 @@ function apply(c: Campaign, req: BattleRequest, out: Aftermath, attackers: { arm
     const n = c.nations.find((x) => x.id === id);
     if (n) n.research += points;
   }
-  lines.push(...out.lines);
+  if (strike) {
+    const won = out.armies[attackers.length]?.fate !== 'holds';
+    lines.push(`${won ? 'The screen threw back' : 'The screen was beaten off by'} ${nationOf(c, out.previousOwner).name} at ${p.name}.`);
+  } else lines.push(...out.lines);
 }
 
 /** An army falls back: to where it came from if that's still its nation's, else it stays if it's on its own ground, else to the nearest province that is; with none, it's gone. */
@@ -347,16 +370,19 @@ function crowding(c: Campaign): void {
   for (const list of groups.values()) for (const extra of list.slice(MAX_ARMIES_PER_PROVINCE)) absorb(c, list[0], extra);
 }
 
-/** The winner, if there is one: the last nation standing, one holding the winning share, or the biggest at the turn limit. */
+/** The winner, if there is one: the last nation standing, one holding the winning share or every starting capital, or the biggest at the turn limit. */
 function decide(c: Campaign, lines: string[]): void {
   const alive = c.nations.filter((n) => !n.out);
   const held = (id: string) => c.provinces.filter((p) => p.owner === id).length;
   const might = (id: string) => c.armies.filter((a) => a.nation === id).reduce((t, a) => t + a.strength, 0) + nationOf(c, id).reserve;
   const ranked = [...alive].sort((a, b) => held(b.id) - held(a.id) || might(b.id) - might(a.id));
+  const capitals = (CAMPAIGN_MAPS[c.map]?.provinces ?? []).filter((p) => p.capital).map((p) => p.id);
+  const holdsCapitals = alive.find((n) => capitals.length > 1 && capitals.every((id) => province(c, id).owner === n.id));
   let winner: string | null = null;
   let why = '';
   if (alive.length === 1) [winner, why] = [alive[0].id, 'the last nation standing'];
   else if (ranked[0] && held(ranked[0].id) >= c.settings.winShare * c.provinces.length) [winner, why] = [ranked[0].id, `holding ${held(ranked[0].id)} of ${c.provinces.length} provinces`];
+  else if (holdsCapitals) [winner, why] = [holdsCapitals.id, 'holding every capital'];
   else if (c.turn >= c.settings.turnLimit && ranked[0]) [winner, why] = [ranked[0].id, `holding the most provinces at the turn limit (${held(ranked[0].id)})`];
   if (!winner) return;
   c.winner = winner;

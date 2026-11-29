@@ -76,6 +76,12 @@ export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, 
 export interface TurnRecord {
   turn: number;
   lines: string[];
+  /** Each battle fought: where, who attacked and defended, the attackers' chance as quick-resolve saw it, and who held the province after. */
+  battles?: { province: string; attackers: string[]; defender: string; chance: number; held: string; meeting: boolean; strike?: boolean }[];
+  /** Per nation: its armies that neither moved nor attacked. */
+  idle?: Record<string, number>;
+  /** Armies there were when orders were given. */
+  armies?: number;
 }
 
 export interface Campaign {
@@ -127,7 +133,7 @@ export function newCampaign(mapId: string, seed: string, settings: Partial<Campa
     seed,
     map: map.id,
     turn: 1,
-    settings: { ...DEFAULT_CAMPAIGN_SETTINGS, ...settings },
+    settings: { ...DEFAULT_CAMPAIGN_SETTINGS, ...map.settings, ...settings },
     provinces,
     links,
     nations: map.nations.map((n) => ({
