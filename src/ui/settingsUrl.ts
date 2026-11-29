@@ -1,3 +1,4 @@
+import { cleanScars } from '../world/scars';
 import { isTech } from '../game/techs';
 import { DEFAULT_BASE_TIER, isBaseTier, isMapEdge } from '../game/baseTiers';
 import { MAP_TRAIT_IDS } from '../world/traits';
@@ -97,6 +98,8 @@ export function settingsToParams(s: BattleSettings): URLSearchParams {
   if (s.map.city !== d.map.city) p.set('city', String(CITY_MODES.indexOf(s.map.city)));
   if (s.map.craters !== d.map.craters) p.set('crater', s.map.craters ? '1' : '0');
   if (s.map.bridgesFall) p.set('bfall', '1');
+  // A province's memory of earlier fighting (see world/scars.ts), as JSON.
+  if (s.map.scars) p.set('mem', JSON.stringify(s.map.scars));
   if (s.map.outposts !== d.map.outposts) p.set('outposts', String(s.map.outposts));
   if (s.map.outpostKinds.join(',') !== d.map.outpostKinds.join(',')) p.set('okinds', s.map.outpostKinds.join(',') || 'supply');
   // Hand-placed spots: "x,z;x,z", in fractions of the map's half-width and half-depth.
@@ -203,6 +206,15 @@ export function applyParams(s: BattleSettings, p: URLSearchParams): void {
   if (crater === '0' || crater === '1') s.map.craters = crater === '1';
   const bfall = p.get('bfall');
   if (bfall === '0' || bfall === '1') s.map.bridgesFall = bfall === '1';
+  const mem = p.get('mem');
+  if (mem) {
+    try {
+      const scars = cleanScars(JSON.parse(mem));
+      if (scars) s.map.scars = scars;
+    } catch {
+      // Not JSON: no scars.
+    }
+  }
   const outposts = p.get('outposts');
   if (outposts !== null && outposts !== 'auto' && outposts.trim() !== '' && Number.isFinite(Number(outposts))) {
     s.map.outposts = Math.round(clamp(Number(outposts), 'outposts'));

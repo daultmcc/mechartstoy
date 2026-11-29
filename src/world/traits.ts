@@ -4,6 +4,7 @@ import type { Battlefield } from './battlefield';
 import type { PropKind } from './biomes';
 import * as D from '../core/dmath';
 import { landReach } from './waterways';
+import type { PlacedLandmark } from './scars';
 
 /**
  * Map traits: one or two special features laid over a map's style, each a
@@ -77,7 +78,7 @@ export function isMapTrait(v: string): v is MapTrait {
 }
 
 /** The buildings traits leave standing (see game/buildings.ts). */
-export type RelicId = 'oldHulk' | 'oldWall' | 'pillbox' | 'crashedHulk' | 'derrick' | 'column' | 'ruinWall' | 'dam';
+export type RelicId = 'oldHulk' | 'oldWall' | 'pillbox' | 'crashedHulk' | 'derrick' | 'column' | 'ruinWall' | 'dam' | 'landmarkHulk';
 
 /** One relic to put up when the battle starts: nobody's (see RELIC in game/components.ts). */
 export interface Relic {
@@ -132,6 +133,8 @@ export interface TraitLayout {
   flats: TidalFlat[];
   flood: FloodPlain | null;
   ice: IceSheet | null;
+  /** Named hulks a province remembers (see scars.ts). */
+  landmarks: PlacedLandmark[];
 }
 
 /**
@@ -201,7 +204,7 @@ export interface TidalFlat {
 }
 
 export function emptyTraits(): TraitLayout {
-  return { sites: [], relics: [], vents: [], props: [], rail: null, flats: [], flood: null, ice: null };
+  return { sites: [], relics: [], vents: [], props: [], rail: null, flats: [], flood: null, ice: null, landmarks: [] };
 }
 
 /** Map area (in cells) sizes are per: a Medium map's. */
@@ -802,7 +805,7 @@ function offLine(x: number, z: number, a: { x: number; z: number }, b: { x: numb
 }
 
 /** Whether a relic of this radius can stand at a point: dry, gentle ground clear of bases, towns, outposts, roads, bridges and other relics. */
-function free(field: Battlefield, out: TraitLayout, x: number, z: number, r: number, gap = 0.4): boolean {
+export function free(field: Battlefield, out: TraitLayout, x: number, z: number, r: number, gap = 0.4): boolean {
   if (!field.contains(x, z, r + 1) || !dry(field, x, z) || field.slopeAt(x, z) > 0.6 || field.sheerAt(x, z)) return false;
   for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) if (!dry(field, x + dx, z + dz)) return false;
   if (field.baseSites.some((b) => D.hypot(b.x - x, b.z - z) < b.radius * 1.35 + r + 4)) return false;
@@ -819,25 +822,25 @@ function free(field: Battlefield, out: TraitLayout, x: number, z: number, r: num
   return !relicNear(out, x, z, r, gap);
 }
 
-function relicNear(out: TraitLayout, x: number, z: number, r: number, gap = 0.4): boolean {
+export function relicNear(out: TraitLayout, x: number, z: number, r: number, gap = 0.4): boolean {
   return out.relics.some((q) => D.hypot(q.x - x, q.z - z) < r + RELIC_RADIUS[q.building] + gap);
 }
 
 /** Relics' footprints (BuildingDef.radius), for spacing them at generation. */
-const RELIC_RADIUS: Record<RelicId, number> = { oldHulk: 1.3, oldWall: 1.3, pillbox: 1.6, crashedHulk: 5, derrick: 1.2, column: 0.5, ruinWall: 1.3, dam: 1.6 };
+export const RELIC_RADIUS: Record<RelicId, number> = { oldHulk: 1.3, oldWall: 1.3, pillbox: 1.6, crashedHulk: 5, derrick: 1.2, column: 0.5, ruinWall: 1.3, dam: 1.6, landmarkHulk: 5 };
 
-function dry(field: Battlefield, x: number, z: number): boolean {
+export function dry(field: Battlefield, x: number, z: number): boolean {
   return field.heightAt(x, z) > field.seaLevel + 0.4 && field.deckAt(x, z) === null;
 }
 
 /** A random point within `radius` of a centre, spread evenly over the disc. */
-function within(rng: Rng, x: number, z: number, radius: number): { x: number; z: number } {
+export function within(rng: Rng, x: number, z: number, radius: number): { x: number; z: number } {
   const a = rng.range(-Math.PI, Math.PI);
   const d = radius * Math.sqrt(rng.next());
   return { x: x + D.cos(a) * d, z: z + D.sin(a) * d };
 }
 
-function scatter(field: Battlefield, out: TraitLayout, rng: Rng, x: number, z: number, radius: number, count: number, kind: PropKind, min: number, max: number): void {
+export function scatter(field: Battlefield, out: TraitLayout, rng: Rng, x: number, z: number, radius: number, count: number, kind: PropKind, min: number, max: number): void {
   for (let n = 0; n < count; n++) {
     const p = within(rng, x, z, radius);
     if (!dry(field, p.x, p.z) || relicNear(out, p.x, p.z, 0.4) || field.groundAt(p.x, p.z).id === 'road' || nearRail(field, p.x, p.z, 1.5)) continue;
@@ -1599,7 +1602,7 @@ function eachVertex(field: Battlefield, x: number, z: number, reach: number, vis
 }
 
 /** A shallow crater with a low rim. */
-function dent(field: Battlefield, x: number, z: number, radius: number, depth: number): void {
+export function dent(field: Battlefield, x: number, z: number, radius: number, depth: number): void {
   const heights = field.heights;
   eachVertex(field, x, z, radius * 1.6, (k, vx, vz) => {
     if (nearRail(field, vx, vz, RAIL_CLEAR)) return;
@@ -1610,7 +1613,7 @@ function dent(field: Battlefield, x: number, z: number, radius: number, depth: n
 }
 
 /** Ease the ground within `radius` of a point toward `height`, by up to `strength` in the middle. */
-function level(field: Battlefield, x: number, z: number, radius: number, height: number, strength: number): void {
+export function level(field: Battlefield, x: number, z: number, radius: number, height: number, strength: number): void {
   const heights = field.heights;
   const floor = field.seaLevel + 0.5;
   eachVertex(field, x, z, radius * 1.3, (k, vx, vz) => {

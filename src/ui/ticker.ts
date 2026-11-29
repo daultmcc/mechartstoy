@@ -82,6 +82,8 @@ export class Ticker {
     this.strokes.clear();
     this.root.replaceChildren();
     const { events } = game;
+    // A province's landmarks: the wrecks of named machines from earlier battles here (see world/scars.ts).
+    for (const m of game.field.traits.landmarks) this.say([`The wreck of ${m.name} still lies${this.direction(m.x, m.z, ' in the ') || ' in the middle'}`]);
     // Events from a battle that's since been replaced are ignored.
     events.on('outpostCaptured', (e) => this.game === game && this.captured(e.outpost, e.faction, e.previous));
     events.on('unitDestroyed', (e) => {

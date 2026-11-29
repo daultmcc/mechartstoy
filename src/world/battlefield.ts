@@ -13,6 +13,7 @@ import { raiseHighground } from './highground';
 import { SHEER_STYLES, shapeTerrain, TerrainStyle } from './terrainStyles';
 import { MapOutline, shapeOutline } from './outlines';
 import { emptyTraits, MapTrait, placeTraits, planTraits, TraitLayout, TraitSite } from './traits';
+import { placeScars, Scars } from './scars';
 
 /**
  * The battlefield is pure data: a heightmap plus the sites where factions
@@ -93,6 +94,8 @@ export interface BattlefieldConfig {
   townStyle: TownStyle | 'biome';
   /** Special features laid over the map (see traits.ts): none for the usual. */
   traits: MapTrait[];
+  /** A campaign province's memory of earlier fighting: craters, hulks, old forts and landmarks (see scars.ts). */
+  scars?: Scars;
 }
 
 export const DEFAULT_BATTLEFIELD: BattlefieldConfig = {
@@ -1438,6 +1441,8 @@ export function generateBattlefield(rng: Rng, config: BattlefieldConfig = DEFAUL
   const traitOutposts = field.outpostSites.length;
   // (Their random stream forks here, as it always has, so a trait that planned nothing, the rail line say, comes out as before.)
   if (config.traits.length > 0) placeTraits(field, config.traits, rng.fork(0x74726169), flatten, traitSites);
+  // A province's scars from earlier battles, on a stream of their own (see scars.ts).
+  if (config.scars) placeScars(field, config.scars, rng.fork(0x73636172));
   // Outposts that traits added (a citadel, a landing field...) get bridged out to if they're cut off.
   const held = field.outpostSites.slice(traitOutposts);
   // Levelling towns and outposts may have filled in the water under a bridge: take it away

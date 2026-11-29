@@ -30,6 +30,7 @@ import { newSquad, spawnBuilding, spawnUnit } from './spawn';
 import * as D from '../core/dmath';
 import { aiSystem } from './systems/ai';
 import { conquestSystem } from './systems/conquest';
+import { rememberGrudges, ruinedLots, spawnRuin } from './scars';
 import { Pools, strengthSystem, withdraw } from './pools';
 import { createHill, hillSystem } from './hill';
 import { constructionSystem } from './systems/construction';
@@ -362,15 +363,18 @@ export class Game {
   }
 
   private populate(rng: Rng): void {
-    const placements = [
-      ...this.field.baseSites.flatMap((site) => layoutBase(this.field, site, rng, doctrineOf(this.ctx, site.faction), baseTierOf(this.settings, site.faction))),
-      ...this.field.townSites.flatMap((site) => layoutTown(this.field, site, rng)),
-    ];
-    for (const p of placements) {
+    const bases = this.field.baseSites.flatMap((site) => layoutBase(this.field, site, rng, doctrineOf(this.ctx, site.faction), baseTierOf(this.settings, site.faction)));
+    const towns = this.field.townSites.map((site) => layoutTown(this.field, site, rng));
+    // A province that remembers its towns half ruined starts them that way (see scars.ts).
+    const ruins = towns.map((lots, k) => ruinedLots(this.ctx, k, lots.length, this.seed));
+    const placements = [...bases.map((p) => ({ p, ruin: false })), ...towns.flatMap((lots, k) => lots.map((p, i) => ({ p, ruin: ruins[k].has(i) })))];
+    for (const { p, ruin } of placements) {
       // A rail line runs through a town: nothing's built on the track.
       if (this.field.traits.rail && nearRail(this.field, p.x, p.z, this.ctx.buildings[p.building].radius + 1.5)) continue;
-      spawnBuilding(this.world, this.ctx, this.ctx.buildings[p.building], p.faction, p.x, p.z, p.heading);
+      if (ruin) spawnRuin(this.world, this.ctx.buildings[p.building], p.faction, p.x, this.field.heightAt(p.x, p.z), p.z, p.heading);
+      else spawnBuilding(this.world, this.ctx, this.ctx.buildings[p.building], p.faction, p.x, p.z, p.heading);
     }
+    rememberGrudges(this.ctx);
     // Outposts on their own stream, so adding them doesn't reshuffle the bases and town.
     const outpostRng = new Rng(this.seed ^ 0x6f7574);
     for (const outpost of this.ctx.outposts) buildOutpost(this.world, this.ctx, outpost, outpostRng);

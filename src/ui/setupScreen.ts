@@ -6,6 +6,7 @@ import { BIOME_IDS, BIOMES, BiomeId, TOWN_STYLE_IDS, TOWN_STYLES, TownStyle } fr
 import { TERRAIN_STYLE_IDS, TERRAIN_STYLES, TerrainStyle } from '../world/terrainStyles';
 import { MAP_OUTLINE_IDS, MAP_OUTLINES, MapOutline } from '../world/outlines';
 import { MAP_TRAIT_IDS, MAP_TRAITS } from '../world/traits';
+import { OLD_FIELD_HEAT } from '../world/scars';
 import { OUTPOST_KIND_IDS } from '../world/battlefield';
 import { OUTPOST_KINDS } from '../game/outposts';
 import { MapPreview } from './mapPreview';
@@ -787,6 +788,21 @@ export class SetupScreen {
         b.setAttribute('aria-pressed', String(on));
       }),
     );
+    // A province's memory of earlier fighting (see world/scars.ts): how hot it's been, for a look at it in a single battle.
+    slider(
+      map,
+      'Old scars',
+      'heat',
+      0.05,
+      (s) => s.map.scars?.heat ?? 0,
+      (s, v) => {
+        if (v > 0) s.map.scars = { ...(s.map.scars ?? {}), heat: v };
+        else if (s.map.scars && (s.map.scars.forts?.length || s.map.scars.towns?.length || s.map.scars.landmarks?.length)) s.map.scars.heat = 0;
+        else delete s.map.scars;
+      },
+      (v) => (v === 0 ? 'None' : v < OLD_FIELD_HEAT ? `Craters ${Math.round(v * 100)}%` : `Old battlefield ${Math.round(v * 100)}%`),
+    );
+    map.append(el('p', { class: 'hint' }, 'How much fighting this ground has seen before, as a campaign province remembers it: craters along the line the fighting centred on, and from halfway up an old battlefield’s burnt-out hulks and junk, picked clean (no salvage for the scrap doctrines). A campaign also puts back old forts, ruined towns and the wrecks of named machines.'));
     const layout = segmented<BaseLayout>(
       [
         { label: 'Ring', value: 'ring', title: 'Round the edge of the map, allies side by side' },

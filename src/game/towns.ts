@@ -197,6 +197,21 @@ export class Towns {
     return best;
   }
 
+  /**
+   * A town remembers a side razing it in an earlier battle (see scars.ts):
+   * its militia fight that side from the start. Before the townsfolk come out.
+   */
+  bearGrudge(ctx: SimContext, k: number, by: number): void {
+    const town = this.towns[k];
+    if (!town || by < 0 || by >= ctx.sides.count || town.grudges.includes(by)) return;
+    town.grudges.push(by);
+    town.razed.set(by, Math.max(town.razed.get(by) ?? 0, MILITIA_AT));
+    const militia = militiaOf(k);
+    let grudge = ctx.sides.grudges.get(militia);
+    if (!grudge) ctx.sides.grudges.set(militia, (grudge = new Set()));
+    grudge.add(by);
+  }
+
   /** A town building came down: if a side did it once too often, the town takes up arms against it. */
   razed(world: World, ctx: SimContext, x: number, z: number, by: number): void {
     const k = this.townAt(x, z);
