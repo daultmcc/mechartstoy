@@ -4,7 +4,7 @@ import { checkOrders, Order } from '../src/campaign/orders';
 import { quickResolve } from '../src/campaign/quick';
 import type { BattleReport } from '../src/campaign/report';
 import { attacksFor, Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
-import { DecisionMaker, passive, playTurn, reach, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
+import { DecisionMaker, passive, playTurn, reach, RESERVE_CAP, reserveCap, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
 import { TECH_IDS } from '../src/game/techs';
 
 const army = (c: Campaign, nation: string, where: string) => c.armies.find((a) => a.nation === nation && a.province === where)!;
@@ -357,5 +357,19 @@ describe('pacing rules', () => {
     province(d, 'ardreach').owner = 'crimson';
     d.armies = d.armies.filter((a) => a.province !== 'ardreach');
     expect(playTurn(d, Object.fromEntries(d.nations.map((n) => [n.id, passive])), fixed('defender')).provinces.filter((p) => p.owner === 'cobalt')).toHaveLength(3);
+  });
+
+  it('let an empire bank more reserve, one army per province past RESERVE_CAP', () => {
+    const c = newCampaign('strait', 'alpha', { reservePerProvince: 1 });
+    expect(reserveCap(c, 'cobalt')).toBe(RESERVE_CAP);
+    for (const p of c.provinces) p.owner = 'cobalt';
+    expect(reserveCap(c, 'cobalt')).toBe(12);
+    const cobalt = c.nations.find((n) => n.id === 'cobalt')!;
+    cobalt.reserve = 10;
+    cobalt.industry = 30;
+    c.armies = []; // nothing to reinforce, so the reserve shows the cap
+    upkeep(c, []);
+    expect(cobalt.reserve).toBe(12);
+    expect(reserveCap(newCampaign('strait', 'alpha', { reservePerProvince: 0 }), 'cobalt')).toBe(RESERVE_CAP);
   });
 });
