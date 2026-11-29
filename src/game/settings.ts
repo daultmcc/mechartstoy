@@ -99,7 +99,7 @@ export interface FactionSettings {
   /** Campaign techs it has researched (see techs.ts). */
   techs?: TechId[];
   /**
-   * The strength it brings to the battle, in armies (each ARMY_FILLS fills of its caps; see pools.ts):
+   * The strength it brings to the battle, in full armies (see pools.ts):
    * every unit it builds is charged to it, and a camp withdraws once it's
    * spent. Unset is no limit.
    */
@@ -277,8 +277,9 @@ export interface BattleSettings {
      * field, 0 (missing) to 1: with every side bringing some, each side's production,
      * unit caps and opening army are scaled by its strength over the battle's average
      * (geometric), to this power, within WEIGH_MOST either way, in place of the team
-     * boost (evenTeams). So at 1 an army twice the other's fields about twice as much.
-     * Off in the sandbox; the battle generator sets it (see campaign/generator.ts).
+     * boost (evenTeams). So at 1 an army twice the other's fields about twice as much,
+     * which wins every time. Off in the sandbox; the battle generator sets it (see
+     * campaign/generator.ts STAKE_WEIGH).
      */
     weigh?: number;
   };

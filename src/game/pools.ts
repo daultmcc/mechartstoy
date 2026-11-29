@@ -41,13 +41,6 @@ import * as D from '../core/dmath';
 export const GRACE = 0.1;
 /** Production rate of a home base whose pool is spent (see Pools.buildRate): it can't withdraw, so it scrapes by. */
 export const DRY_BUILD = 0.25;
-/**
- * How many fills of a side's caps one army of strength is (see Pools.size). At 1 an
- * attacking camp quit after about as much as a home base spends just holding it off,
- * so camps of even strength took only 12% of Developed bases; at 2.5 a camp can see
- * an even fight through (42%, with no pools at all 58%, in Armour mirror matches).
- */
-export const ARMY_FILLS = 2.5;
 /** How far past empty it may go even with the enemy's base about to fall. */
 export const HARD_DEBT = 0.4;
 /** An enemy whose production buildings are down to this share of their health is about to fall: no withdrawing yet. */
@@ -180,8 +173,8 @@ export class Pools {
 
   /**
    * Set each side's pool from its settings, once its buildings are up:
-   * strength is given in armies, each ARMY_FILLS fills of its caps (see
-   * armyValue).
+   * strength is given in full armies (see armyValue), so 1 is enough to
+   * fill its caps once.
    */
   size(world: World, ctx: SimContext): void {
     if (this.sized) return;
@@ -190,7 +183,7 @@ export class Pools {
     // army is worth more; its pool is counted in ordinary armies, or a big stake would count twice.
     const weighed = stakeWeights(ctx.settings.factions.map((f) => f.strength), ctx.settings.armies.weigh ?? 0) !== null;
     ctx.settings.factions.forEach((f, i) => {
-      this.armies[i] = (armyValue(world, ctx, i) * ARMY_FILLS) / (weighed ? ctx.sides.strength[i] : 1);
+      this.armies[i] = armyValue(world, ctx, i) / (weighed ? ctx.sides.strength[i] : 1);
       if (f.strength !== undefined && f.strength > 0) this.sides[i].size = f.strength * this.armies[i];
     });
   }

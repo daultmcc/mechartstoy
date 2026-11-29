@@ -40,8 +40,12 @@ export type BattleKind = 'assault' | 'siege' | 'meeting' | 'pass';
 /** Siege and safety time limits, minutes (see game/pools.ts). */
 export const SIEGE_MINUTES = 40;
 export const SAFETY_MINUTES = 60;
-/** How much each side's strength shows on the field (ArmySettings.weigh; see Sides.strength). */
-export const STAKE_WEIGH = 1;
+/**
+ * How much each side's strength shows on the field (ArmySettings.weigh; see Sides.strength). Gentle on
+ * purpose: an army's size counts about squared in a fight, so at 1 twice the strength won every time in
+ * minutes. At 0.1, 15 armies against 7.5 at a Developed base won 75% (59% at 0, 48% at even strength).
+ */
+export const STAKE_WEIGH = 0.1;
 /** Production rate for an army cut off from supply. */
 export const CUT_OFF_BUILD = 0.75;
 
@@ -183,7 +187,9 @@ export function generateBattle(req: BattleRequest): GeneratedBattle {
   // Time limits: a siege can be held out, and nothing goes on for ever.
   if (kind === 'siege') s.armies.siegeLimit = SIEGE_MINUTES;
   s.armies.timeLimit = SAFETY_MINUTES;
-  // The armies' strength shows on the field: a bigger army builds faster, fields more and opens bigger.
+  // Each army fields what its strength says, and no team boost on top: a second attacking army is a
+  // second army, not a reason for the defender to build twice as fast (see Sides.strength).
+  s.armies.evenTeams = 0;
   s.armies.weigh = STAKE_WEIGH;
 
   // What the province remembers, back on the map (grudges against nations not in this battle are left out).
