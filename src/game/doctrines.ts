@@ -654,5 +654,8 @@ export function woodland(ctx: SimContext, faction: number): boolean {
 export function productionFor(ctx: SimContext, def: BuildingDef, faction: number): { table: ProductionEntry[]; interval: number; flagship?: { unit: UnitId; interval: number } } | undefined {
   if (!def.production) return undefined;
   const override = faction >= 0 ? doctrineOf(ctx, faction).production[def.id as BuildingId] : undefined;
-  return { table: override?.table ?? def.production.table, interval: override?.interval ?? def.production.interval, flagship: override?.flagship };
+  const table = override?.table ?? def.production.table;
+  // What the side's own overrides add to this building's table (see overrides.ts).
+  const more = faction >= 0 ? (ctx.mods?.[faction]?.produce(def.id) ?? []) : [];
+  return { table: more.length ? [...table, ...more] : table, interval: override?.interval ?? def.production.interval, flagship: override?.flagship };
 }

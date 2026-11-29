@@ -7,6 +7,8 @@ import { BattlefieldConfig, DEFAULT_BATTLEFIELD, OutpostKind, seatsFit } from '.
 import { BiomeId } from '../world/biomes';
 import { BUILDING_DEFS, BuildingDef, BuildingId } from './buildings';
 import { BaseTier, MapEdge } from './baseTiers';
+import type { SideOverrides } from './overrides';
+import type { TechId } from './techs';
 import { FACTIONS, FactionDef, MAX_FACTIONS } from './factions';
 import { trimFor } from './identity';
 import { UNIT_DEFS, UnitCategory, UnitDef, UnitId } from './units';
@@ -93,6 +95,10 @@ export interface FactionSettings {
    * base ('developed').
    */
   base?: BaseTier;
+  /** Campaign techs it has researched (see techs.ts). */
+  techs?: TechId[];
+  /** Changes to its own army on top of its doctrine and techs (see overrides.ts); set by the battle generator, not kept in the link. */
+  overrides?: SideOverrides;
   /** The map edge its base or camp sits at (see world/battlefield.ts edgeSpot). Unset is its usual seat. */
   edge?: MapEdge;
 }

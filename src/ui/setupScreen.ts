@@ -1,3 +1,4 @@
+import { TECH_IDS, TECHS } from '../game/techs';
 import { BASE_TIER_IDS, BASE_TIERS, BaseTier, DEFAULT_BASE_TIER, isBaseTier, isMapEdge, MAP_EDGES } from '../game/baseTiers';
 import { AttackTiming, BaseLayout, CityMode, BattleMode, rampMode, SuperGrowth, BattleSettings, cloneSettings, compactTeams, placementsInUse, defaultFaction, defaultSettings, LIMITS, MAP_SIZES, MapSize, MAX_FACTIONS, TOWN_SIZES, TownSize, tunedUnits, UNIT_IDS, UnitTuning } from '../game/settings';
 import { weaponsOf } from '../game/arsenal';
@@ -238,13 +239,35 @@ export class SetupScreen {
         this.changed();
       });
       const edge = el('select', { class: 'edge', 'aria-label': `Side ${i + 1} map edge`, title: 'Which edge of the map its base or camp sits at' });
-      edge.append(el('option', { value: '' }, 'Usual place'), ...MAP_EDGES.map((m) => el('option', { value: m }, `${m[0].toUpperCase()}${m.slice(1)} edge`)));
+      edge.append(el('option', { value: '', title: 'Its usual seat round the map' }, 'Usual'), ...MAP_EDGES.map((m) => el('option', { value: m, title: `The middle of the ${m} edge` }, `${m[0].toUpperCase()}${m.slice(1)}`)));
       edge.addEventListener('change', () => {
         const f = this.settings.factions[i];
         if (isMapEdge(edge.value)) f.edge = edge.value;
         else delete f.edge;
         this.changed();
       });
+      // Campaign techs it brings (see techs.ts): a few common ones for now.
+      const techs = el('details', { class: 'techs' });
+      const techSummary = el('summary', { title: 'Campaign techs this side has researched' });
+      const techList = el('div');
+      const ticks = TECH_IDS.map((t) => {
+        const box = el('input', { type: 'checkbox', 'aria-label': `Side ${i + 1}: ${TECHS[t].name}` });
+        box.addEventListener('change', () => {
+          const f = this.settings.factions[i];
+          const now = new Set(f.techs ?? []);
+          if (box.checked) now.add(t);
+          else now.delete(t);
+          const list = TECH_IDS.filter((id) => now.has(id));
+          if (list.length) f.techs = list;
+          else delete f.techs;
+          this.changed();
+        });
+        const label = el('label', { title: TECHS[t].blurb });
+        label.append(box, el('span', {}, `${TECHS[t].name} (${TECHS[t].branch})`));
+        techList.append(label);
+        return { t, box };
+      });
+      techs.append(techSummary, techList);
       const remove = el('button', { type: 'button', class: 'remove', title: 'Remove this side', 'aria-label': `Remove side ${i + 1}` }, '×');
       const lock = el('button', { type: 'button', class: 'lock', 'aria-label': `Lock side ${i + 1} through re-rolls` }, '🔒');
       lock.addEventListener('click', () => {
@@ -277,7 +300,7 @@ export class SetupScreen {
         this.rebuildSides();
         this.changed();
       });
-      row.append(color, name, doctrine, style, team, lock, remove, base, edge);
+      row.append(color, name, doctrine, style, team, lock, remove, base, edge, techs);
       this.sideList.append(row);
       return () => {
         const n = this.settings.factions.length;
@@ -291,6 +314,9 @@ export class SetupScreen {
         base.value = f.base ?? DEFAULT_BASE_TIER;
         base.title = BASE_TIERS[f.base ?? DEFAULT_BASE_TIER].blurb;
         edge.value = f.edge ?? '';
+        const has = new Set(f.techs ?? []);
+        for (const { t, box } of ticks) box.checked = has.has(t);
+        techSummary.textContent = has.size ? `Techs: ${[...has].map((t) => TECHS[t].name).join(', ')}` : 'Techs: none';
         style.value = f.style;
         style.title = `${STYLES[f.style].name}: ${STYLES[f.style].blurb}`;
         remove.disabled = n <= 2;
@@ -1059,7 +1085,7 @@ export class SetupScreen {
     factions.append(
       list,
       presets,
-      el('p', { class: 'hint' }, 'Sides on the same team are allies and start next to each other. More sides make a bigger map. Each side picks a doctrine, the kind of army it fields (hover over one for what it brings), and a Commander style, how it plays. Under it, what it starts from: a base, from a frontier post to a capital (developed is the usual), or an attacking forward camp, and the map edge it sits at. A locked side (🔒) keeps its doctrine, name and colour through re-rolls.'),
+      el('p', { class: 'hint' }, 'Sides on the same team are allies and start next to each other. More sides make a bigger map. Each side picks a doctrine, the kind of army it fields (hover over one for what it brings), and a Commander style, how it plays. Under it, what it starts from: a base, from a frontier post to a capital (developed is the usual), or an attacking forward camp, and the map edge it sits at, and any campaign techs it brings. A locked side (🔒) keeps its doctrine, name and colour through re-rolls.'),
       sidesHint,
     );
     slider(factions, 'Team boost', 'evenTeams', 0.05, (s) => s.armies.evenTeams, (s, v) => (s.armies.evenTeams = v), (v) =>

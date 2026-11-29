@@ -839,6 +839,13 @@ body {
   color: #e6edf3;
 }
 
+#setup select optgroup,
+#panel select optgroup {
+  background: #1b222c;
+  color: #9fb0c2;
+  font-style: normal;
+}
+
 /* Collapsible setup sections. */
 #setup details.section {
   padding: 10px 0;
@@ -896,11 +903,47 @@ body {
 
 /* Each side's base and edge, on a second line under its name. */
 #setup .side .base {
-  grid-column: 2 / 4;
+  grid-column: 2 / 3;
 }
 
 #setup .side .edge {
-  grid-column: 4 / 6;
+  grid-column: 3 / 4;
+}
+
+/* A side's campaign techs: a fold-out list of ticks. */
+#setup .side .techs {
+  grid-column: 4 / 8;
+  position: relative;
+}
+
+#setup .side .techs > summary {
+  cursor: pointer;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  list-style: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#setup .side .techs[open] > div {
+  position: absolute;
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: 4px;
+  min-width: 220px;
+  padding: 8px;
+  background: #1b222c;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+}
+
+#setup .side .techs label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 
 #setup .side .lock {

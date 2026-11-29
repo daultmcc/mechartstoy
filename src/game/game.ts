@@ -7,6 +7,7 @@ import { NavGrids } from '../world/navGrid';
 import { Prop, scatterProps } from '../world/props';
 import { layoutBase, layoutTown } from '../world/settlements';
 import { baseTierOf } from './baseTiers';
+import { sideMods } from './techs';
 import { GameEvents, Outcome, SimContext } from './context';
 import { Lanes } from './lanes';
 import { defenceSystem, Sides } from './sides';
@@ -145,6 +146,7 @@ export class Game {
       orders: defaultOrders(settings.factions.length),
       settings,
       units: tunedUnits(settings),
+      mods: [],
       buildings: tunedBuildings(settings),
       tide,
       lanes: new Lanes(this.field, nav, seed),
@@ -176,6 +178,7 @@ export class Game {
       traffic: new Traffic(nav),
     };
 
+    this.ctx.mods = sideMods(this.ctx.units, settings.factions);
     // Order matters: snapshot first, then index, decide, move, fight, and clean up.
     const ctx = this.ctx;
     ctx.hill = createHill(ctx, settings.factions.length);
