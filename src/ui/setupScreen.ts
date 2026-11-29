@@ -156,6 +156,8 @@ export interface SetupCallbacks {
   start(settings: BattleSettings): void;
   /** Settings changed (used to keep the URL up to date). */
   change(settings: BattleSettings): void;
+  /** Open the campaign screen instead. */
+  campaign?(): void;
 }
 
 /**
@@ -357,7 +359,17 @@ export class SetupScreen {
   private build(): void {
     const card = el('div', { class: 'card' });
     const head = el('header');
-    head.append(el('h1', {}, 'Mech Battle Toy'), el('p', {}, 'Set up a battle. Everything here is saved in the page link, so you can share a setup.'));
+    const title = el('div', { class: 'title' });
+    title.append(el('h1', {}, 'Mech Battle Toy'), el('p', {}, 'Set up a battle. Everything here is saved in the page link, so you can share a setup.'));
+    head.append(title);
+    // Battle or campaign: the campaign has its own screen (ui/campaignScreen.ts).
+    if (this.callbacks.campaign) {
+      const modes = el('div', { class: 'seg modes' });
+      const toCampaign = el('button', { type: 'button', title: 'Nations fighting over a map of provinces, a turn at a time' }, 'Campaign');
+      toCampaign.addEventListener('click', () => this.callbacks.campaign?.());
+      modes.append(el('button', { type: 'button', class: 'on', 'aria-pressed': 'true' }, 'Battle'), toCampaign);
+      head.append(modes);
+    }
     const body = el('div', { class: 'body' });
     card.append(head, body);
     this.root.append(card);

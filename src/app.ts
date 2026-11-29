@@ -18,6 +18,7 @@ import { Controls, MatchControls } from './ui/controls';
 import { el, hex, textHex } from './ui/dom';
 import { parseAt, settingsFromParams, settingsToParams } from './ui/settingsUrl';
 import { SetupScreen } from './ui/setupScreen';
+import { CampaignScreen } from './ui/campaignScreen';
 import { PerfOverlay } from './ui/perfOverlay';
 import { Ticker } from './ui/ticker';
 import { HillBar } from './ui/hillBar';
@@ -123,6 +124,9 @@ export class App implements MatchControls {
   readonly stage: Stage;
   readonly loop: FixedLoop;
   readonly setup: SetupScreen;
+  readonly campaign: CampaignScreen;
+  /** Set while a campaign battle is being watched: when it ends, the campaign screen comes back. */
+  private campaignBattle: string | null = null;
   /** What the setup screen last had; follow-up battles reuse it with a new seed. */
   private settings: BattleSettings;
   private battle!: Battle;
@@ -205,7 +209,7 @@ export class App implements MatchControls {
         this.audio.changed();
         this.battle.controls?.refreshSound();
       }
-      else if (!this.setup.visible) this.photo.toggle();
+      else if (!this.menuUp) this.photo.toggle();
     });
     this.setup = new SetupScreen(this.settings, {
       start: (s) => this.startFromSetup(s),
@@ -213,6 +217,15 @@ export class App implements MatchControls {
         this.settings = s;
         this.writeUrl(s);
       },
+      campaign: () => this.openCampaign(),
+    });
+    this.campaign = new CampaignScreen({
+      battles: () => {
+        this.campaign.hide();
+        this.setup.show(this.settings);
+        this.writeUrl(this.settings);
+      },
+      watch: (settings, title) => this.watchCampaignBattle(settings, title),
     });
     // `at` opens the battle straight away, fast-forwarded (e.g. a sims link plus &at=25m).
     const at = parseAt(params.get('at'));
@@ -225,12 +238,34 @@ export class App implements MatchControls {
     } else {
       // The first battle runs behind the setup screen as a backdrop.
       this.startBattle(this.settings, this.settings.seed || randomSeed());
+      // `?campaign` opens the campaign screen instead of the battle setup.
+      if (params.has('campaign')) this.openCampaign();
     }
     this.loop.start();
   }
 
+  /** Swap the battle setup for the campaign screen (the battle behind keeps running as a backdrop). */
+  private openCampaign(): void {
+    this.setup.hide();
+    this.campaign.show();
+    history.replaceState(null, '', `${location.pathname}?campaign`);
+  }
+
+  /** Watch one of the campaign's battles; when it ends (or is left), back to the campaign. */
+  private watchCampaignBattle(settings: BattleSettings, title: string): void {
+    this.campaign.hide();
+    this.campaignBattle = title;
+    this.tournament = null;
+    this.startBattle(settings, settings.seed || randomSeed(), title);
+  }
+
   get game(): Game {
     return this.battle.game;
+  }
+
+  /** The battle setup or the campaign screen is up, with the battle behind it only a backdrop. */
+  private get menuUp(): boolean {
+    return this.setup.visible || !!this.campaign?.visible;
   }
 
   /** End this battle now and open the setup screen. */
@@ -240,6 +275,11 @@ export class App implements MatchControls {
     this.dropControls();
     this.banner.hidden = true;
     this.loop.timeScale = 1;
+    if (this.campaignBattle) {
+      this.campaignBattle = null;
+      this.openCampaign();
+      return;
+    }
     this.setup.show(this.settings);
     this.writeUrl(this.settings);
   }
@@ -413,13 +453,13 @@ export class App implements MatchControls {
     this.hillBar.attach(game, factions);
     this.history.attach(game);
     // The panel only belongs to a live battle, not the backdrop behind setup.
-    const controls = this.setup.visible ? null : new Controls(game, this.stage, this.loop, factions, this, this.panelCollapsed);
+    const controls = this.menuUp ? null : new Controls(game, this.stage, this.loop, factions, this, this.panelCollapsed);
     this.battle = { game, seed, settings, label, factions, controls };
     this.banner.hidden = true;
     this.bannerShownFor = null;
     this.hudTimer = 0;
     // Keep the address bar pointing at what's on screen, so a reload or shared link reproduces it.
-    if (!this.setup.visible) this.writeUrl({ ...settings, seed });
+    if (!this.menuUp) this.writeUrl({ ...settings, seed });
   }
 
   private frame(alpha: number, frameSeconds: number): void {
@@ -427,10 +467,10 @@ export class App implements MatchControls {
     this.stage.render(alpha, frameSeconds, frameSeconds * this.loop.timeScale);
     controls?.update(frameSeconds);
     this.tickerFeed.update(frameSeconds);
-    this.hillBar.update(this.setup.visible);
+    this.hillBar.update(this.menuUp);
     this.history.update();
     this.perf.lap('HUD, ticker, panel');
-    this.audio.update(frameSeconds, listenerFrom(this.stage.rig), this.setup.visible);
+    this.audio.update(frameSeconds, listenerFrom(this.stage.rig), this.menuUp);
     this.perf.lap('audio');
     if (frameSeconds > 0) this.fps += (1 / frameSeconds - this.fps) * 0.05;
     this.perf.frame(frameSeconds);
@@ -439,25 +479,25 @@ export class App implements MatchControls {
     const after = this.battle.settings.variety.after;
     const ended = game.outcome !== null || (after > 0 && game.world.time >= after * 60);
     if (this.arena) this.arenaUpdate();
-    else if (ended && !this.setup.visible) {
+    else if (ended && !this.menuUp) {
       if (this.bannerShownFor !== game) this.showBanner();
       if (this.loop.timeScale > 0) this.bannerTime += frameSeconds;
       const left = Math.ceil(VICTORY_PAUSE - this.bannerTime);
-      this.banner.querySelector('.next')!.textContent = this.setupAfterBattle ? `Setup in ${Math.max(0, left)}s` : `New battle in ${Math.max(0, left)}s`;
+      this.banner.querySelector('.next')!.textContent = this.campaignBattle ? `Campaign in ${Math.max(0, left)}s` : this.setupAfterBattle ? `Setup in ${Math.max(0, left)}s` : `New battle in ${Math.max(0, left)}s`;
       if (left <= 0) this.nextBattle();
     }
 
     this.hudTimer -= frameSeconds;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.5;
-      this.hud.hidden = this.setup.visible;
-      this.tickerFeed.root.style.display = this.setup.visible ? 'none' : '';
+      this.hud.hidden = this.menuUp;
+      this.tickerFeed.root.style.display = this.menuUp ? 'none' : '';
       this.hud.textContent = this.hudText();
     }
   }
 
   private nextBattle(): void {
-    if (this.setupAfterBattle) {
+    if (this.setupAfterBattle || this.campaignBattle) {
       this.endBattle();
       return;
     }
