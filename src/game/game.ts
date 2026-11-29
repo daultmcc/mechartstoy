@@ -139,6 +139,7 @@ export class Game {
       seed,
       Math.floor(root.fork(6).next() * new Set(settings.factions.map((f) => f.team)).size),
       settings.armies.evenTeams,
+      { strengths: settings.factions.map((f) => f.strength), weigh: settings.armies.weigh ?? 0 },
     );
     this.ctx = {
       field: this.field,

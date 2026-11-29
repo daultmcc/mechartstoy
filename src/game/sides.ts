@@ -64,6 +64,8 @@ export class Sides {
     rotation: number,
     /** How much bigger smaller teams' armies get, 0 (not at all) to 1 (in full proportion); see `strength`. */
     evenness = 1,
+    /** The strength each side brings and how much it shows (see stakeWeights); weighs in place of evenness when it applies. */
+    stakes?: { strengths: readonly (number | undefined)[]; weigh: number },
   ) {
     this.count = teams.length;
     this.teamList = [...new Set(teams)];
@@ -74,7 +76,7 @@ export class Sides {
     this.eliminatedKey = this.eliminated.map((e) => (e ? 1 : 0)).join('');
     const size = (team: number) => teams.filter((t) => t === team).length;
     const largest = Math.max(...this.teamList.map(size));
-    this.strength = teams.map((team) => D.pow(largest / size(team), evenness));
+    this.strength = (stakes && stakeWeights(stakes.strengths, stakes.weigh)) || teams.map((team) => D.pow(largest / size(team), evenness));
     this.threat = teams.map(() => 0);
     this.threatAt = teams.map(() => ({ x: 0, z: 0 }));
     this.guard = teams.map(() => 0);
@@ -244,4 +246,23 @@ export function defenceSystem(ctx: SimContext): System {
       }
     },
   };
+}
+
+/** How far a side's stake can push its army either way (so at most WEIGH_MOST² between two sides). */
+export const WEIGH_MOST = 1.45;
+
+/**
+ * Each side's army multiplier from the strength it brings (FactionSettings.strength,
+ * in full armies): its strength over the geometric mean of everyone's, to the power
+ * `weigh`, within WEIGH_MOST either way. Even stakes give everyone 1, so a battle's
+ * total size stays about the same; 6 armies against 3 at weigh 1 gives 1.41 and
+ * 0.71, twice the army on the field. Two attackers of 3 against a defender of 4
+ * get 0.91 each and 1.21: 1.8 against 1.2, as 6 against 4. Null (use the team
+ * boost instead) when it's off or any side brings no strength.
+ */
+export function stakeWeights(strengths: readonly (number | undefined)[], weigh: number): number[] | null {
+  if (!(weigh > 0) || strengths.length === 0 || strengths.some((s) => s === undefined || !(s > 0))) return null;
+  const logs = strengths.map((s) => D.log(s as number));
+  const mean = logs.reduce((a, b) => a + b, 0) / logs.length;
+  return logs.map((l) => Math.max(1 / WEIGH_MOST, Math.min(WEIGH_MOST, D.exp((l - mean) * weigh))));
 }

@@ -7,14 +7,16 @@ import { fightingStrength, strengthOf } from './offensive';
 import { squadLineUp } from './systems/production';
 import { UnitCategory, UnitDef, UnitId } from './units';
 import { MOVE_RULES } from '../world/moveClasses';
+import { stakeWeights } from './sides';
 import * as D from '../core/dmath';
 
 /*
  * Strength and how battles end (battle generator, step 4). A side can bring
  * a strength pool: what it has to spend on this battle. Every unit it builds
  * is charged against it, the opening army included, and what's still alive
- * at the end comes back, scaled by its health. Production itself is
- * untouched: the pool is the stake, not a brake.
+ * at the end comes back, scaled by its health. The pool is the stake, not
+ * a brake, until it's spent: a camp then withdraws, and a home base, which
+ * can't, builds on at a trickle (DRY_BUILD).
  *
  * When a camp's pool runs dry (a little past empty), its Commander orders a
  * fighting withdrawal, unless the enemy's base is about to fall: the
@@ -37,6 +39,15 @@ import * as D from '../core/dmath';
 
 /** How far past empty a pool may go before the Commander withdraws, as a share of its size. */
 export const GRACE = 0.1;
+/** Production rate of a home base whose pool is spent (see Pools.buildRate): it can't withdraw, so it scrapes by. */
+export const DRY_BUILD = 0.25;
+/**
+ * How many fills of a side's caps one army of strength is (see Pools.size). At 1 an
+ * attacking camp quit after about as much as a home base spends just holding it off,
+ * so camps of even strength took only 12% of Developed bases; at 2.5 a camp can see
+ * an even fight through (42%, with no pools at all 58%, in Armour mirror matches).
+ */
+export const ARMY_FILLS = 2.5;
 /** How far past empty it may go even with the enemy's base about to fall. */
 export const HARD_DEBT = 0.4;
 /** An enemy whose production buildings are down to this share of their health is about to fall: no withdrawing yet. */
@@ -152,20 +163,34 @@ export class Pools {
     return (this.sides[faction]?.state ?? 'fighting') !== 'fighting';
   }
 
+  /**
+   * How fast a side's production runs for what it has left: a home base whose pool
+   * is spent (past GRACE) can't withdraw, so it builds on at DRY_BUILD from what
+   * the province can still scrape together, rather than for nothing.
+   */
+  buildRate(ctx: SimContext, faction: number): number {
+    const s = this.sides[faction];
+    if (!s || s.size === null || s.state !== 'fighting' || isCamp(ctx, faction)) return 1;
+    return s.size - s.spent + s.escaped < -GRACE * s.size ? DRY_BUILD : 1;
+  }
+
   withdrawing(faction: number): boolean {
     return this.sides[faction]?.state === 'withdrawing';
   }
 
   /**
    * Set each side's pool from its settings, once its buildings are up:
-   * strength is given in full armies (see armyValue), so 1 is enough to
-   * fill its caps once.
+   * strength is given in armies, each ARMY_FILLS fills of its caps (see
+   * armyValue).
    */
   size(world: World, ctx: SimContext): void {
     if (this.sized) return;
     this.sized = true;
+    // A side whose stake makes its army bigger (see Sides.strength, stakeWeights) has bigger caps, so its
+    // army is worth more; its pool is counted in ordinary armies, or a big stake would count twice.
+    const weighed = stakeWeights(ctx.settings.factions.map((f) => f.strength), ctx.settings.armies.weigh ?? 0) !== null;
     ctx.settings.factions.forEach((f, i) => {
-      this.armies[i] = armyValue(world, ctx, i);
+      this.armies[i] = (armyValue(world, ctx, i) * ARMY_FILLS) / (weighed ? ctx.sides.strength[i] : 1);
       if (f.strength !== undefined && f.strength > 0) this.sides[i].size = f.strength * this.armies[i];
     });
   }

@@ -40,6 +40,8 @@ export type BattleKind = 'assault' | 'siege' | 'meeting' | 'pass';
 /** Siege and safety time limits, minutes (see game/pools.ts). */
 export const SIEGE_MINUTES = 40;
 export const SAFETY_MINUTES = 60;
+/** How much each side's strength shows on the field (ArmySettings.weigh; see Sides.strength). */
+export const STAKE_WEIGH = 1;
 /** Production rate for an army cut off from supply. */
 export const CUT_OFF_BUILD = 0.75;
 
@@ -181,6 +183,8 @@ export function generateBattle(req: BattleRequest): GeneratedBattle {
   // Time limits: a siege can be held out, and nothing goes on for ever.
   if (kind === 'siege') s.armies.siegeLimit = SIEGE_MINUTES;
   s.armies.timeLimit = SAFETY_MINUTES;
+  // The armies' strength shows on the field: a bigger army builds faster, fields more and opens bigger.
+  s.armies.weigh = STAKE_WEIGH;
 
   // What the province remembers, back on the map (grudges against nations not in this battle are left out).
   const scars = scarsFor(province, req, factions);

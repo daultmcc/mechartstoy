@@ -54,6 +54,7 @@ const NUMBERS: { key: string; limit: keyof typeof LIMITS; get: (s: BattleSetting
   { key: 'obonus', limit: 'outpostBonus', get: (s) => s.armies.outpostBonus, set: (s, v) => (s.armies.outpostBonus = v) },
   { key: 'siegelen', limit: 'siegeLimit', get: (s) => s.armies.siegeLimit ?? 0, set: (s, v) => (s.armies.siegeLimit = Math.round(v)) },
   { key: 'maxlen', limit: 'timeLimit', get: (s) => s.armies.timeLimit ?? 0, set: (s, v) => (s.armies.timeLimit = Math.round(v)) },
+  { key: 'weigh', limit: 'weigh', get: (s) => s.armies.weigh ?? 0, set: (s, v) => (s.armies.weigh = v) },
   { key: 'bhp', limit: 'buildingHp', get: (s) => s.armies.buildingHp, set: (s, v) => (s.armies.buildingHp = v) },
 ];
 
