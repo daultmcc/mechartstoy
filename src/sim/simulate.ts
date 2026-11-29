@@ -1,3 +1,5 @@
+import { generateBattle } from '../campaign/generator';
+import { rollProvince } from '../campaign/roll';
 import type { StrengthReport } from '../game/pools';
 import { hashSeed } from '../core/rng';
 import { Game, SIM_HZ } from '../game/game';
@@ -29,6 +31,10 @@ export interface Scenario {
   setup: (s: BattleSettings) => void;
   /** Eternal battles never end, so they run this many minutes and report what happened. */
   minutes?: number;
+  /** Battles made whole by the battle generator instead (battle number in, settings out); `setup` then applies on top. */
+  generate?: (battle: number) => BattleSettings;
+  /** Played only when asked for with --only, not in a plain run. */
+  optIn?: boolean;
 }
 
 /**
@@ -78,6 +84,8 @@ export const SCENARIOS: Scenario[] = [
   { id: 'hill', label: 'King of the hill, 1v1', battles: 12, quick: 4, setup: conquest(sides([0, 1]), (s) => (s.mode = 'hill')) },
   { id: 'hill-ffa4', label: 'King of the hill, 4 sides', battles: 8, quick: 3, setup: conquest(sides([0, 1, 2, 3]), (s) => (s.mode = 'hill')) },
   { id: 'eternal', label: 'Eternal 1v1, first 10 minutes', battles: 6, quick: 2, setup: sides([0, 1]), minutes: 10 },
+  // Rolled campaign provinces through the battle generator (see campaign/roll.ts): every kind of battle it makes.
+  { id: 'province', label: 'Rolled provinces (battle generator)', battles: 24, quick: 8, setup: () => {}, generate: (battle) => generateBattle(rollProvince(String(battle))).settings, optIn: true },
 ];
 
 /** Conquest battles still going after this many minutes are called undecided. */
@@ -174,7 +182,7 @@ export interface Moment {
  * scenario's setup, for comparing a setting's options across the same battles.
  */
 export function scenarioSettings(scenario: Scenario, battle: number, overrides = ''): BattleSettings {
-  const s = defaultSettings();
+  const s = scenario.generate ? scenario.generate(battle) : defaultSettings();
   scenario.setup(s);
   applyParams(s, new URLSearchParams(overrides));
   s.seed = `${scenario.id}-${battle}`;
