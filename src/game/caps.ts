@@ -116,7 +116,8 @@ export function capFor(ctx: SimContext, faction: number, category: UnitCategory)
   const cap = category === 'super' ? superCap(ctx, faction, base) : base;
   // Airstrips make room for more aircraft (unless aircraft are off altogether).
   const strips = category === 'air' && base > 0 ? outpostBonus(ctx, faction, 'airCap') : 0;
-  return Math.round(cap * ctx.sides.strength[faction] + strips);
+  const mods = ctx.mods?.[faction];
+  return Math.round(cap * ctx.sides.strength[faction] * (mods ? mods.cap(category) : 1) + strips);
 }
 
 /** A side's whole army cap: every category's cap added up. */

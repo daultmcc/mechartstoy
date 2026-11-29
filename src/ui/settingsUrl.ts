@@ -1,3 +1,4 @@
+import { isTech } from '../game/techs';
 import { DEFAULT_BASE_TIER, isBaseTier, isMapEdge } from '../game/baseTiers';
 import { MAP_TRAIT_IDS } from '../world/traits';
 import { isStyle } from '../game/commander/advice';
@@ -118,6 +119,7 @@ export function settingsToParams(s: BattleSettings): URLSearchParams {
     if (f.locked) p.set(`lock${i + 1}`, '1');
     if (f.base && f.base !== DEFAULT_BASE_TIER) p.set(`base${i + 1}`, f.base);
     if (f.edge) p.set(`edge${i + 1}`, f.edge);
+    if (f.techs?.length) p.set(`tech${i + 1}`, f.techs.join(','));
   });
   // Variety between battles: vary=size,biome,... and its options.
   const v = s.variety;
@@ -248,6 +250,8 @@ export function applyParams(s: BattleSettings, p: URLSearchParams): void {
     if (isBaseTier(base) && base !== DEFAULT_BASE_TIER) f.base = base;
     const edge = p.get(`edge${i + 1}`);
     if (isMapEdge(edge)) f.edge = edge;
+    const techs = [...new Set((p.get(`tech${i + 1}`) ?? '').split(',').map((t) => t.trim()).filter(isTech))];
+    if (techs.length) f.techs = techs;
   });
   const vary = p.get('vary');
   if (vary !== null) {

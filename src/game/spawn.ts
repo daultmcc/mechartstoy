@@ -30,7 +30,7 @@ import { SimContext } from './context';
 import { MoveClass, MOVE_RULES } from '../world/moveClasses';
 import { mountOf } from './mounts';
 import { makeShield } from './shields';
-import { UnitDef, WeaponDef, WeaponMountDef } from './units';
+import { UnitDef, UnitId, WeaponDef, WeaponMountDef } from './units';
 import * as D from '../core/dmath';
 
 export function armed(
@@ -132,6 +132,9 @@ function rallyOffset(ctx: SimContext, def: UnitDef, squad: number): { x: number;
  * Units spawned with the same `squad` (see newSquad) stick together on the same lane.
  */
 export function spawnUnit(world: World, ctx: SimContext, def: UnitDef, faction: number, x: number, z: number, squad = newSquad(ctx)): Entity {
+  // The side's own version of the unit, if its techs or overrides change it (see overrides.ts).
+  const mods = ctx.mods?.[faction];
+  if (mods && ctx.units[def.id as UnitId] === def) def = mods.units[def.id as UnitId];
   // Face the middle of the map; the AI picks a real objective on its first think.
   const heading = D.atan2(z, -x);
   const e = world.create();

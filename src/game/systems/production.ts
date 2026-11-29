@@ -174,6 +174,9 @@ export function productionSystem(ctx: SimContext): System {
         const total = weights.reduce((s, w) => s + w, 0);
         let roll = ctx.rng.range(0, total);
         const entry = producer.table.find((_, i) => (roll -= weights[i]) <= 0) ?? producer.table[0];
+        // A side's techs can speed up the next batch after one of a kind (see overrides.ts).
+        const mods = ctx.mods?.[faction];
+        if (mods) producer.timer /= mods.build(ctx.units[entry.unit].category);
         // Boats need a free berth rather than vehicle cap (see BOAT_BERTHS); their stand-in needs the cap.
         const first = ctx.units[entry.unit];
         const standIn = entry.ifDry ? ctx.units[entry.ifDry] : null;

@@ -1,3 +1,4 @@
+import type { SideMods } from './overrides';
 import type { TraitState } from './traits';
 import type { BridgeWear } from './bridges';
 import type { Tide } from './tides';
@@ -186,6 +187,8 @@ export interface SimContext {
   settings: BattleSettings;
   /** Unit and building definitions with the settings' multipliers applied. */
   units: Record<UnitId, UnitDef>;
+  /** Per side, its techs and overrides (see overrides.ts), or null for none; missing in contexts built by hand. */
+  mods?: (SideMods | null)[];
   buildings: Record<BuildingId, BuildingDef>;
   /** The settings' tide stretched for this map's size (see tide.tideForMap). Read the tide from here, not from settings. */
   tide: TideSettings;
