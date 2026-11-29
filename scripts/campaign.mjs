@@ -40,11 +40,13 @@ if (!isMainThread) {
   const sims = (await runnerImport(join(root, 'src/campaign/sims.ts'))).module;
   const { fightBattle } = (await runnerImport(join(root, 'src/campaign/report.ts'))).module;
   const { winChance } = (await runnerImport(join(root, 'src/campaign/quick.ts'))).module;
+  const { slim } = (await runnerImport(join(root, 'src/campaign/calibrate.ts'))).module;
   const fought = [];
   const resolve = (req) => {
     const t = performance.now();
     const { report } = fightBattle(req);
-    fought.push({ chance: winChance(req), won: report.winner === 'attackers', minutes: report.minutes, seconds: (performance.now() - t) / 1000 });
+    // Each battle also as a calibration point (npm run calibrate -- --data <this --json file>).
+    fought.push({ chance: winChance(req), won: report.winner === 'attackers', seconds: (performance.now() - t) / 1000, scenario: 'campaign-real', n: fought.length, req: slim(req), winner: report.winner, how: report.how, minutes: report.minutes, sides: report.sides, baseLost: report.baseLost });
     return report;
   };
   const result = sims.playCampaign(seed, { ...options, resolve });

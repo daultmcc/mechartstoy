@@ -19,11 +19,14 @@ numbers to them.
   --from a.json,b.json   saved sims runs (sims-results/*.json) with campaign
                          or province battles; their calibration points are
                          saved as sims-results/calibration-<time>.json
-  --data FILE            calibration points saved before (.json, or .b64 as
-                         printed by --b64)
+  --data a,b             calibration points saved before (.json, or .b64 as
+                         printed by --b64), or campaigns played with
+                         campaign.mjs --resolve real --json
   --b64                  also print the points gzipped as base64, to carry
                          them from another machine
   --no-fit               just the report on quick-resolve as it is
+  --no-doctrines         fit without a number per doctrine
+  --by-doctrine          also split the report by the doctrines fighting
 `;
 
 const args = process.argv.slice(2);
@@ -57,10 +60,12 @@ if (opt('--from')) {
   writeFileSync(join(root, 'sims-results', `calibration-${stamp}.json`), JSON.stringify(points));
   console.log(`Saved ${points.length} calibration points as sims-results/calibration-${stamp}.json`);
 }
-if (opt('--data')) {
-  const file = resolve(opt('--data'));
+for (const name of (opt('--data') ?? '').split(',').filter(Boolean)) {
+  const file = resolve(name);
   const text = readFileSync(file, 'utf8');
-  points.push(...JSON.parse(file.endsWith('.b64') ? gunzipSync(Buffer.from(text.replace(/\s+/g, ''), 'base64')).toString('utf8') : text));
+  const data = JSON.parse(file.endsWith('.b64') ? gunzipSync(Buffer.from(text.replace(/\s+/g, ''), 'base64')).toString('utf8') : text);
+  // Calibration points, or a campaign.mjs --resolve real --json file (its battles are points too).
+  points.push(...(Array.isArray(data) ? data : data.fought.filter((f) => f.req)));
 }
 if (!points.length) {
   console.log('No campaign or province battles found.');
@@ -74,18 +79,18 @@ if (args.includes('--b64')) {
 
 console.log('');
 console.log('Quick-resolve as it is');
-console.log(cal.calibrationReport(points, QUICK));
+console.log(cal.calibrationReport(points, QUICK, args.includes('--by-doctrine')));
 if (!args.includes('--no-fit')) {
-  const fit = cal.fitQuick(points);
+  const fit = cal.fitQuick(points, cal.fitStart(QUICK), 8, !args.includes('--no-doctrines'));
   console.log('');
   console.log(`Fitted (log-likelihood ${fit.before.toFixed(1)} -> ${fit.after.toFixed(1)}); each number with the range that fits nearly as well:`);
   for (const [name, [lo, hi]] of Object.entries(fit.spread)) {
-    const get = (p) => name.split(/[.[\]]/).filter(Boolean).reduce((o, k) => o[k], p);
+    const get = (p) => name.split(/[.[\]]/).filter(Boolean).reduce((o, k) => o?.[k], p) ?? 1;
     console.log(`  ${name.padEnd(16)} ${String(+get(QUICK).toFixed(3)).padStart(6)} -> ${String(+get(fit.params).toFixed(3)).padStart(6)}   (${lo.toFixed(2)} to ${hi.toFixed(2)})`);
   }
   console.log('');
   console.log('Quick-resolve with the fitted numbers');
-  console.log(cal.calibrationReport(points, fit.params));
+  console.log(cal.calibrationReport(points, fit.params, args.includes('--by-doctrine')));
   console.log('');
   console.log(`Fitted QuickParams: ${JSON.stringify(fit.params)}`);
 }

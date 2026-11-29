@@ -57,6 +57,8 @@ export interface QuickParams {
   saturation: number;
   /** What each attacking army after the strongest adds, as a share of its weight: armies that come together don't fight as one. */
   join: number;
+  /** How a doctrine fares in campaign battles beyond what the rest explains, attacking or defending (1 for even; missing ones count 1). */
+  doctrine?: Record<string, number>;
 }
 
 /** Fitted to the calibration battles of 2026-11-29 (log-likelihood -127 -> -105 over 200 battles; see the PR), rounded. */
@@ -95,13 +97,14 @@ export function weigh(req: BattleRequest, p: QuickParams = QUICK): { defStrength
   const defStrength = req.defender?.strength ?? Math.min(req.reserve, p.reserveDefence);
   const garrison = req.meeting ? 0 : p.garrison[req.province.development];
   const defFactor = req.meeting ? p.camp[campFor(req.defender?.committed ?? 1)] : p.baseFactor[req.province.development];
-  const D = Math.max(0.1, (defStrength + garrison) * defFactor * (req.defender && !req.defender.supplied ? p.cutOff : 1) * tech(req.defender?.nation ?? req.province.owner));
   const defDoctrine = doctrine(req.defender?.nation ?? req.province.owner);
+  const power = (d: string | undefined) => (d && p.doctrine?.[d]) || 1;
+  const D = Math.max(0.1, (defStrength + garrison) * defFactor * (req.defender && !req.defender.supplied ? p.cutOff : 1) * tech(req.defender?.nation ?? req.province.owner) * power(defDoctrine));
   const weights = req.attackers.map((a) => {
     const d = doctrine(a.nation);
     const matchup = d && defDoctrine ? edgeFactor(d, defDoctrine, req.province.band) : 1;
     const s = p.saturation === Infinity ? a.strength : p.saturation * (1 - DM.exp(-a.strength / p.saturation));
-    return s * p.camp[campFor(a.committed)] * (a.supplied ? 1 : p.cutOff) * matchup * tech(a.nation);
+    return s * p.camp[campFor(a.committed)] * (a.supplied ? 1 : p.cutOff) * matchup * tech(a.nation) * power(d);
   });
   const order = [...weights].sort((x, y) => y - x);
   const A = Math.max(0.1, order.reduce((t, w, i) => t + (i === 0 ? w : w * p.join), 0));

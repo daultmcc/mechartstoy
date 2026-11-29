@@ -106,6 +106,9 @@ export function fitStart(p: QuickParams = QUICK): QuickParams {
   return q;
 }
 
+/** Battles a doctrine must turn up in before the fit gives it a number of its own. */
+const DOCTRINE_SEEN = 40;
+
 const STEPS = Array.from({ length: 41 }, (_, i) => D.exp(((i - 20) / 20) * D.log(2)));
 
 /**
@@ -114,12 +117,24 @@ const STEPS = Array.from({ length: 41 }, (_, i) => D.exp(((i - 20) / 20) * D.log
  * hundred battles can't pin down eleven numbers alone). Coordinate ascent
  * over a grid of x0.5 to x2 per number.
  */
-export function fitQuick(points: CalibrationPoint[], start: QuickParams = fitStart(), rounds = 8): { params: QuickParams; before: number; after: number; spread: Record<string, [number, number]> } {
+export function fitQuick(points: CalibrationPoint[], start: QuickParams = fitStart(), rounds = 8, doctrines = true): { params: QuickParams; before: number; after: number; spread: Record<string, [number, number]> } {
   const p: QuickParams = structuredClone(start);
-  const prior = (q: QuickParams) => KNOBS.reduce((t, k) => t - 0.5 * sq(D.log(k.get(q) / k.get(start)) / k.prior), 0);
+  // A knob per doctrine seen often enough to say something about (in at least DOCTRINE_SEEN battles).
+  const seen = new Map<string, number>();
+  for (const pt of points) for (const d of new Set(pt.req.nations.map((n) => n.doctrine))) seen.set(d, (seen.get(d) ?? 0) + 1);
+  p.doctrine = { ...(p.doctrine ?? {}) };
+  const knobs: Knob[] = [...KNOBS];
+  if (doctrines)
+    for (const [d, n] of [...seen].sort()) {
+      if (n < DOCTRINE_SEEN) continue;
+      p.doctrine[d] ??= 1;
+      knobs.push({ name: `doctrine.${d}`, get: (q) => q.doctrine?.[d] ?? 1, set: (q, v) => ((q.doctrine ??= {})[d] = v), prior: 0.25 });
+    }
+  const first = structuredClone(p);
+  const prior = (q: QuickParams) => knobs.reduce((t, k) => t - 0.5 * sq(D.log(k.get(q) / k.get(first)) / k.prior), 0);
   const score = (q: QuickParams) => logLikelihood(points, q) + prior(q);
   for (let r = 0; r < rounds; r++) {
-    for (const k of KNOBS) {
+    for (const k of knobs) {
       const base = k.get(p);
       let best = base;
       let bestScore = score(p);
@@ -137,7 +152,7 @@ export function fitQuick(points: CalibrationPoint[], start: QuickParams = fitSta
   // How far each number can move before the fit is clearly worse (2 log-likelihood units, about a 95% range).
   const spread: Record<string, [number, number]> = {};
   const top = score(p);
-  for (const k of KNOBS) {
+  for (const k of knobs) {
     const v = k.get(p);
     let lo = v;
     let hi = v;
@@ -155,7 +170,7 @@ export function fitQuick(points: CalibrationPoint[], start: QuickParams = fitSta
 }
 
 /** The plain-text report scripts/calibrate.mjs prints: chances against results, then costs. */
-export function calibrationReport(points: CalibrationPoint[], params: QuickParams = QUICK): string {
+export function calibrationReport(points: CalibrationPoint[], params: QuickParams = QUICK, byDoctrine = false): string {
   const lines: string[] = [];
   const n = points.length;
   const pct = (x: number) => `${Math.round(100 * x)}%`;
@@ -198,6 +213,11 @@ export function calibrationReport(points: CalibrationPoint[], params: QuickParam
   table('By kind', by((p) => (p.req.meeting ? 'meeting' : p.req.defender ? 'siege (army in the base)' : 'assault (reserve defends)')));
   table('By development', by((p) => `development ${p.req.province.development}`));
   table('By attackers', by((p) => `${p.req.attackers.length} attacker${p.req.attackers.length > 1 ? 's' : ''}`));
+  if (byDoctrine) {
+    const docOf = (p: CalibrationPoint, id: string) => p.req.nations.find((n) => n.id === id)?.doctrine ?? '?';
+    table('By the attackers\' doctrine', by((p) => docOf(p, p.req.attackers[0].nation)));
+    table('By the defender\'s doctrine', by((p) => docOf(p, p.req.defender?.nation ?? p.req.province.owner)));
+  }
   table(
     'By strength brought (attackers against the defender\'s army or reserve)',
     by((p) => {
