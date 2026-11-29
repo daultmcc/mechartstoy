@@ -1,5 +1,6 @@
 import { generateBattle } from '../campaign/generator';
 import { rollProvince } from '../campaign/roll';
+import { campaignRequest } from '../campaign/calibrate';
 import { BattleReport, recordBattle } from '../campaign/report';
 import type { StrengthReport } from '../game/pools';
 import { hashSeed } from '../core/rng';
@@ -87,6 +88,8 @@ export const SCENARIOS: Scenario[] = [
   { id: 'eternal', label: 'Eternal 1v1, first 10 minutes', battles: 6, quick: 2, setup: sides([0, 1]), minutes: 10 },
   // Rolled campaign provinces through the battle generator (see campaign/roll.ts): every kind of battle it makes.
   { id: 'province', label: 'Rolled provinces (battle generator)', battles: 24, quick: 8, setup: () => {}, generate: (battle) => generateBattle(rollProvince(String(battle))).settings, optIn: true },
+  // Battles as all-AI Strait campaigns ask for them (campaign/calibrate.ts), for calibrating quick-resolve.
+  { id: 'campaign', label: 'Strait campaign battles (calibration)', battles: 24, quick: 8, setup: () => {}, generate: (battle) => generateBattle(campaignRequest(battle)).settings, optIn: true },
 ];
 
 /** Conquest battles still going after this many minutes are called undecided. */

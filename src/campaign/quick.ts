@@ -24,44 +24,64 @@ import type { BattleReport } from './report';
  *   proportion to how hard the loser pushed. Survivors come back.
  */
 
-/** A base with no army stationed defends with what its reserve could build in one battle, at most. */
-export const RESERVE_DEFENCE = 4;
-/** How much a defending base multiplies its strength, by development (frontier to capital). */
-const BASE_FACTOR = [0.7, 0.85, 1, 1.3, 1.6];
-/** What a base's own defences are worth, in full armies, by development: they fight even with the reserve spent. */
-export const GARRISON = [0.5, 1, 1.5, 2, 3];
-/** How much each tech a nation has researched adds to its weight in battle. */
-export const TECH_EDGE = 0.06;
-const CAMP_FACTOR: Record<string, number> = { lightCamp: 0.75, camp: 0.9, fullCamp: 1 };
-const CUT_OFF = 0.85;
+/** Quick-resolve's numbers, in one place so calibration (calibrate.ts) can try others. */
+export interface QuickParams {
+  /** Win chance is A^k / (A^k + D^k). */
+  exponent: number;
+  /** A base with no army stationed defends with what its reserve could build in one battle, at most. */
+  reserveDefence: number;
+  /** How much a defending base multiplies its strength, by development (frontier to capital). */
+  baseFactor: number[];
+  /** What a base's own defences are worth, in full armies, by development: they fight even with the reserve spent. */
+  garrison: number[];
+  /** How much each tech a nation has researched adds to its weight in battle. */
+  techEdge: number;
+  /** A camp's worth, by kind (an attacker's, or a defender's in a meeting). */
+  camp: Record<string, number>;
+  /** A side out of supply. */
+  cutOff: number;
+}
+
+export const QUICK: QuickParams = {
+  exponent: 2,
+  reserveDefence: 4,
+  baseFactor: [0.7, 0.85, 1, 1.3, 1.6],
+  garrison: [0.5, 1, 1.5, 2, 3],
+  techEdge: 0.06,
+  camp: { lightCamp: 0.75, camp: 0.9, fullCamp: 1 },
+  cutOff: 0.85,
+};
+export const RESERVE_DEFENCE = QUICK.reserveDefence;
+export const GARRISON = QUICK.garrison;
+export const TECH_EDGE = QUICK.techEdge;
 
 /** Each side's weight in a battle (see the notes at the top): the defender's, and each attacker's. */
-export function weigh(req: BattleRequest): { defStrength: number; garrison: number; D: number; weights: number[]; A: number } {
+export function weigh(req: BattleRequest, p: QuickParams = QUICK): { defStrength: number; garrison: number; D: number; weights: number[]; A: number } {
   const doctrine = (id: string) => req.nations.find((n) => n.id === id)?.doctrine;
-  const tech = (id: string) => 1 + TECH_EDGE * (req.nations.find((n) => n.id === id)?.techs.length ?? 0);
-  const defStrength = req.defender?.strength ?? Math.min(req.reserve, RESERVE_DEFENCE);
-  const garrison = req.meeting ? 0 : GARRISON[req.province.development];
-  const defFactor = req.meeting ? CAMP_FACTOR[campFor(req.defender?.committed ?? 1)] : BASE_FACTOR[req.province.development];
-  const D = Math.max(0.1, (defStrength + garrison) * defFactor * (req.defender && !req.defender.supplied ? CUT_OFF : 1) * tech(req.defender?.nation ?? req.province.owner));
+  const tech = (id: string) => 1 + p.techEdge * (req.nations.find((n) => n.id === id)?.techs.length ?? 0);
+  const defStrength = req.defender?.strength ?? Math.min(req.reserve, p.reserveDefence);
+  const garrison = req.meeting ? 0 : p.garrison[req.province.development];
+  const defFactor = req.meeting ? p.camp[campFor(req.defender?.committed ?? 1)] : p.baseFactor[req.province.development];
+  const D = Math.max(0.1, (defStrength + garrison) * defFactor * (req.defender && !req.defender.supplied ? p.cutOff : 1) * tech(req.defender?.nation ?? req.province.owner));
   const defDoctrine = doctrine(req.defender?.nation ?? req.province.owner);
   const weights = req.attackers.map((a) => {
     const d = doctrine(a.nation);
     const matchup = d && defDoctrine ? edgeFactor(d, defDoctrine, req.province.band) : 1;
-    return a.strength * CAMP_FACTOR[campFor(a.committed)] * (a.supplied ? 1 : CUT_OFF) * matchup * tech(a.nation);
+    return a.strength * p.camp[campFor(a.committed)] * (a.supplied ? 1 : p.cutOff) * matchup * tech(a.nation);
   });
   const A = Math.max(0.1, weights.reduce((t, w) => t + w, 0));
   return { defStrength, garrison, D, weights, A };
 }
 
 /** The attackers' chance of winning, as quick-resolve sees it. */
-export function winChance(req: BattleRequest): number {
-  const { A, D } = weigh(req);
-  return (A * A) / (A * A + D * D);
+export function winChance(req: BattleRequest, p: QuickParams = QUICK): number {
+  const { A, D } = weigh(req, p);
+  return 1 / (1 + Math.pow(D / A, p.exponent));
 }
 
 export function quickResolve(req: BattleRequest, rng: Rng): BattleReport {
   const { defStrength, garrison, D, weights, A } = weigh(req);
-  const attackersWin = rng.next() < (A * A) / (A * A + D * D);
+  const attackersWin = rng.next() < 1 / (1 + Math.pow(D / A, QUICK.exponent));
 
   // The loser spends most of what it brought; the winner what it took to beat that. A fallen base's own defences cost nobody's reserve.
   const loserBrought = attackersWin ? defStrength + garrison : req.attackers.reduce((t, a) => t + a.strength, 0);
