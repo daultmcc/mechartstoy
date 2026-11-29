@@ -1,3 +1,4 @@
+import type { BuildingId } from './buildings';
 /**
  * Uneven bases (battle generator, step 2): what each side starts the battle
  * with. A defender's base is sized by its province's development tier, from
@@ -23,6 +24,8 @@ export interface BaseTierDef {
   barracks: boolean;
   /** Vehicle factories: 1 is the usual, a capital has a second. */
   factories: number;
+  /** More production buildings, round the flanks and the back. */
+  more?: BuildingId[];
   /** The mech bay, which builds most doctrines' super units. */
   mechbay: boolean;
   /**

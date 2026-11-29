@@ -142,12 +142,13 @@ export function layoutBase(field: Battlefield, site: BaseSite, rng: Rng, extras:
       if (layout.tryPlaceProducer({ building: signature, faction: f, ...at(angle, dist), heading: forward })) break;
     }
   }
-  // A capital's second factory: in the first free spot round the flanks and the back (the outskirts, if that's full).
-  for (let n = 1; n < tier.factories; n++) {
+  // A capital's second factory and any more production: each in the first free spot round the flanks and the back (the outskirts, if that's full).
+  const more: BuildingId[] = [...Array.from({ length: Math.max(0, tier.factories - 1) }, () => 'factory' as const), ...(tier.more ?? [])];
+  for (const building of more) {
     search: for (const dist of [10, 12, 13.5]) {
       for (let k = 0; k <= 8; k++) {
         for (const angle of [1.2 + k * 0.25, -1.2 - k * 0.25]) {
-          if (layout.tryPlaceProducer({ building: 'factory', faction: f, ...at(angle, dist), heading: forward })) break search;
+          if (layout.tryPlaceProducer({ building, faction: f, ...at(angle, dist), heading: forward })) break search;
         }
       }
     }
