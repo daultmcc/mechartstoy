@@ -1061,6 +1061,22 @@ export const BUILDING_DEFS = {
     rebuildDelay: 0,
     buildTime: 1,
   },
+  /**
+   * Province memory: the wreck of a named super unit from an earlier battle here (see world/scars.ts),
+   * a landmark. Like the crashed hulk to look at, but picked clean: no scrap round it.
+   */
+  landmarkHulk: {
+    id: 'landmarkHulk',
+    name: 'Landmark Hulk',
+    model: 'bld:crashedHulk',
+    hp: 9000,
+    armor: 25,
+    radius: 5,
+    height: 5,
+    field: true,
+    rebuildDelay: 0,
+    buildTime: 1,
+  },
   /** Crashed hulk: the wreck of a giant machine, half buried where it came down. */
   crashedHulk: {
     id: 'crashedHulk',

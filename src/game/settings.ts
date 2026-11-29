@@ -1,3 +1,4 @@
+import type { Scars } from '../world/scars';
 import type { Style } from './commander/advice';
 import { TerrainStyle } from '../world/terrainStyles';
 import { MapOutline } from '../world/outlines';
@@ -132,6 +133,12 @@ export interface BattleSettings {
     townStyle: TownStyle | 'biome';
     /** Special features laid over the map, a headline each (see world/traits.ts): none for the usual map. */
     traits: MapTrait[];
+    /**
+     * A campaign province's memory of earlier fighting here, put back on the map as craters along
+     * the front, an old battlefield's hulks, old forts, ruined towns and named hulks (see
+     * world/scars.ts and game/scars.ts). Missing for none.
+     */
+    scars?: Scars;
     /**
      * Width over depth, relative to the size's usual shape: above 1 is wider
      * and shallower, below 1 narrower and deeper, with about the same area.
@@ -346,6 +353,7 @@ export const LIMITS = {
   unitStat: { min: 0.25, max: 3 },
   entrants: { min: 2, max: 16 },
   strength: { min: 0, max: 20 },
+  heat: { min: 0, max: 1 },
   siegeLimit: { min: 0, max: 240 },
   timeLimit: { min: 0, max: 240 },
 } as const;
@@ -544,6 +552,7 @@ export function battlefieldConfig(s: BattleSettings): BattlefieldConfig {
     outline: s.map.outline,
     townStyle: s.map.townStyle,
     traits: [...(s.map.traits ?? [])],
+    ...(s.map.scars ? { scars: s.map.scars } : {}),
   };
 }
 
