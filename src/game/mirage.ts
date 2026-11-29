@@ -80,7 +80,7 @@ export function mirageSystem(ctx: SimContext): System {
           const fwd = ahead + ctx.rng.range(-1, 1);
           const spot = spawnSpot(ctx, x + ux * fwd - uz * side, z + uz * fwd + ux * side, def.radius, def.move);
           if (!spot) continue;
-          const holo = spawnUnit(world, ctx, def, faction, spot.x, spot.z, squad);
+          const holo = spawnUnit(world, ctx, def, faction, spot.x, spot.z, squad, true);
           world.add(holo, Decoy, { until: world.time + (def.decoy?.lasts ?? 20) * ctx.rng.range(0.85, 1.15) });
           ctx.events.emit('fizzle', { x: spot.x, y: world.req(holo, Transform).y, z: spot.z, radius: def.radius });
         }

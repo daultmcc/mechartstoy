@@ -1,5 +1,5 @@
 import { Entity, System, World } from '../../core/ecs';
-import { Ai, Ammo, Armed, Building, Construction, FallingBack, Faction, GroundFollow, Guard, Health, Mover, Nomad, Targetable, Transform, Unit } from '../components';
+import { Ai, Ammo, Armed, Building, Construction, FallingBack, Faction, GroundFollow, Guard, Health, Leaving, Mover, Nomad, Rearguard, Targetable, Transform, Unit } from '../components';
 import { SimContext } from '../context';
 import { CAPTURE_RADIUS, Outpost } from '../outposts';
 import { objectiveIn } from '../spawn';
@@ -46,6 +46,8 @@ const TRENCH_MUSTER = 16;
 /** Room each soldier takes along a trench, which holds two ranks; soldiers past what the trenches near the rally point hold wait at the rally point. */
 const TRENCH_ROOM = 1.2;
 const TRENCH_RANK = 0.35;
+/** A rearguard fights what comes within this of the spot it holds (see pools.ts). */
+const REARGUARD_LEASH = 16;
 /** Hunters going for a gun stop to fight only what's within this of it. */
 const HUNT_GUARD = 12;
 /**
@@ -86,6 +88,25 @@ export function aiSystem(ctx: SimContext): System {
         // A charge lasts only while the AI keeps calling it (see the melee notes below).
         if (mover.surge) mover.surge = undefined;
         if (mover.pace) mover.pace = undefined;
+        // Withdrawing (see pools.ts): off the field by its edge, fighting only what it passes...
+        const leaving = world.get(e, Leaving);
+        if (leaving) {
+          moveTo(mover, t, leaving.x, leaving.z, leaving.x, leaving.z);
+          if (mover.targetX === null) {
+            // Close enough to the spot to stop: on to the edge itself, so it gets off.
+            mover.targetX = leaving.x;
+            mover.targetZ = leaving.z;
+          }
+          continue;
+        }
+        // ...while the rearguard holds in front of the camp, fighting whatever comes close.
+        const rear = world.get(e, Rearguard);
+        if (rear && !(armed.target !== null && world.isAlive(armed.target) && D.hypot(world.req(armed.target, Transform).x - rear.x, world.req(armed.target, Transform).z - rear.z) < REARGUARD_LEASH)) {
+          const enemy = ctx.sides.target(faction, ctx.offensive.attack(faction, world.time));
+          const face = enemy !== null ? ctx.field.baseSites[enemy] : { x: 0, z: 0 };
+          moveTo(mover, t, rear.x, rear.z, face.x, face.z);
+          continue;
+        }
         // Engineers go and build what the Commander wants built, or wait at home (see commander/engineers.ts).
         if (def?.builds) {
           const job = ctx.commander.engineers.jobFor(e);

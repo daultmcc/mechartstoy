@@ -147,6 +147,8 @@ export function productionSystem(ctx: SimContext): System {
       for (const e of world.query(Producer, Building, Transform, Faction)) {
         if (world.has(e, Construction)) continue;
         const faction = world.req(e, Faction).id;
+        // A side pulling out builds nothing more (see pools.ts).
+        if (ctx.pools?.halted(faction)) continue;
         const producer = world.req(e, Producer);
         // Ratio > 1 means this side is outnumbered.
         const ratio = outnumbered(ctx, alive, faction);

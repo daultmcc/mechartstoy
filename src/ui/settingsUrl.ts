@@ -51,6 +51,8 @@ const NUMBERS: { key: string; limit: keyof typeof LIMITS; get: (s: BattleSetting
   { key: 'ohold', limit: 'outpostHold', get: (s) => s.armies.outpostHold, set: (s, v) => (s.armies.outpostHold = v) },
   { key: 'even', limit: 'evenTeams', get: (s) => s.armies.evenTeams, set: (s, v) => (s.armies.evenTeams = v) },
   { key: 'obonus', limit: 'outpostBonus', get: (s) => s.armies.outpostBonus, set: (s, v) => (s.armies.outpostBonus = v) },
+  { key: 'siegelen', limit: 'siegeLimit', get: (s) => s.armies.siegeLimit ?? 0, set: (s, v) => (s.armies.siegeLimit = Math.round(v)) },
+  { key: 'maxlen', limit: 'timeLimit', get: (s) => s.armies.timeLimit ?? 0, set: (s, v) => (s.armies.timeLimit = Math.round(v)) },
   { key: 'bhp', limit: 'buildingHp', get: (s) => s.armies.buildingHp, set: (s, v) => (s.armies.buildingHp = v) },
 ];
 
@@ -120,6 +122,7 @@ export function settingsToParams(s: BattleSettings): URLSearchParams {
     if (f.base && f.base !== DEFAULT_BASE_TIER) p.set(`base${i + 1}`, f.base);
     if (f.edge) p.set(`edge${i + 1}`, f.edge);
     if (f.techs?.length) p.set(`tech${i + 1}`, f.techs.join(','));
+    if (f.strength !== undefined && f.strength > 0) p.set(`pool${i + 1}`, fmt(f.strength));
   });
   // Variety between battles: vary=size,biome,... and its options.
   const v = s.variety;
@@ -252,6 +255,8 @@ export function applyParams(s: BattleSettings, p: URLSearchParams): void {
     if (isMapEdge(edge)) f.edge = edge;
     const techs = [...new Set((p.get(`tech${i + 1}`) ?? '').split(',').map((t) => t.trim()).filter(isTech))];
     if (techs.length) f.techs = techs;
+    const pool = Number(p.get(`pool${i + 1}`) ?? NaN);
+    if (Number.isFinite(pool) && pool > 0) f.strength = clamp(pool, 'strength');
   });
   const vary = p.get('vary');
   if (vary !== null) {

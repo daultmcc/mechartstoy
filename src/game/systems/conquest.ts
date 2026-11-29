@@ -11,6 +11,7 @@ const CHECK_INTERVAL = 0.5;
  * standing is on one team. The winners are that whole team, including allies
  * knocked out along the way. Records the outcome once; the battle keeps
  * running afterwards so the survivors can mop up while the result is shown.
+ * A side withdrawing (see pools.ts) stays in until it's gone from the field.
  */
 export function conquestSystem(ctx: SimContext): System {
   let nextCheck = 0;
@@ -26,19 +27,27 @@ export function conquestSystem(ctx: SimContext): System {
         // A dock or hover pad engineers put up mid-battle doesn't keep a side in (see BuildingDef.field).
         if (f >= 0 && !world.get(e, Building)?.def.field) producers[f]++;
       }
+      // A side withdrawing blows up its own camp as it goes, but it's in the battle till it's gone (see pools.ts).
+      const pools = ctx.pools;
+      let last: number | null = null;
       for (let f = 0; f < sides.count; f++) {
-        if (sides.eliminated[f] || producers[f] > 0) continue;
+        const state = pools?.sides[f]?.state;
+        if (sides.eliminated[f] || state === 'withdrawing' || (producers[f] > 0 && state !== 'gone')) continue;
         sides.eliminate(f, world.time);
         ctx.events.emit('sideEliminated', { faction: f, time: world.time });
+        last = f;
       }
       const standing = sides.standing();
       const teams = new Set(standing.map((f) => sides.teams[f]));
       if (teams.size > 1) return;
       const team = standing.length > 0 ? sides.teams[standing[0]] : null;
+      // How it ended goes by the side knocked out last: razed, or gone of its own accord.
+      const why = last !== null ? pools?.sides[last]?.why : null;
       ctx.outcome = {
         team,
         winners: team === null ? [] : sides.teams.flatMap((t, f) => (t === team ? [f] : [])),
         time: world.time,
+        how: why === 'siege' ? 'held' : why ? 'withdrawal' : 'razed',
       };
       ctx.events.emit('battleOver', ctx.outcome);
     },

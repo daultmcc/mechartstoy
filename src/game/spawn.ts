@@ -30,6 +30,7 @@ import { SimContext } from './context';
 import { MoveClass, MOVE_RULES } from '../world/moveClasses';
 import { mountOf } from './mounts';
 import { makeShield } from './shields';
+import { leaveAtOnce } from './pools';
 import { UnitDef, UnitId, WeaponDef, WeaponMountDef } from './units';
 import * as D from '../core/dmath';
 
@@ -130,8 +131,11 @@ function rallyOffset(ctx: SimContext, def: UnitDef, squad: number): { x: number;
 /**
  * Create a combat unit from its definition. The single place units are assembled.
  * Units spawned with the same `squad` (see newSquad) stick together on the same lane.
+ * A unit the side built is charged to its strength (see pools.ts); `free`
+ * is for what costs it nothing: dropped by the player, given by an outpost,
+ * a hologram, a Nomad camp packing back up into the crawler it was.
  */
-export function spawnUnit(world: World, ctx: SimContext, def: UnitDef, faction: number, x: number, z: number, squad = newSquad(ctx)): Entity {
+export function spawnUnit(world: World, ctx: SimContext, def: UnitDef, faction: number, x: number, z: number, squad = newSquad(ctx), free = false): Entity {
   // The side's own version of the unit, if its techs or overrides change it (see overrides.ts).
   const mods = ctx.mods?.[faction];
   if (mods && ctx.units[def.id as UnitId] === def) def = mods.units[def.id as UnitId];
@@ -184,6 +188,10 @@ export function spawnUnit(world: World, ctx: SimContext, def: UnitDef, faction: 
   if (def.shield) world.add(e, Shield, makeShield(def.shield));
   if (def.stealth) world.add(e, Veiled, { hidden: false });
   if (def.ammo) world.add(e, Ammo, { left: def.ammo, max: def.ammo, rearming: false, readyAt: null });
+  if (faction >= 0 && ctx.pools) {
+    if (!free) ctx.pools.charge(ctx, e, def, faction);
+    leaveAtOnce(world, ctx, e, faction);
+  }
   ctx.events.emit('spawned', { entity: e, def, faction });
   return e;
 }

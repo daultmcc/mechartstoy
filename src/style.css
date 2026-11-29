@@ -911,8 +911,13 @@ body {
 }
 
 /* A side's campaign techs: a fold-out list of ticks. */
+#setup .side .pool {
+  grid-column: 4 / 5;
+  min-width: 0;
+}
+
 #setup .side .techs {
-  grid-column: 4 / 8;
+  grid-column: 5 / 8;
   position: relative;
 }
 

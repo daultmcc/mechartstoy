@@ -1,3 +1,4 @@
+import type { Pools } from '../game/pools';
 import { ComponentType, Entity } from '../core/ecs';
 import { Armed, Arsenal, Shield, Veiled, Building, Tilt, Collider, Construction, Faction, Guard, Health, Mover, OutpostPart, Producer, Renderable, Rubble, Transform, Unit, Wreck } from '../game/components';
 import { GameEvents } from '../game/context';
@@ -100,6 +101,7 @@ const EVENT_TYPES: Record<keyof GameEvents, true> = {
   blocked: true,
   camp: true,
   dropPod: true,
+  withdrawal: true,
 };
 
 /** Page to worker. */
@@ -484,6 +486,7 @@ export class SimHost {
         eliminatedAt: ctx.sides.eliminatedAt,
         plans: ctx.offensive.plansState,
         outcome: ctx.outcome,
+        pools: ctx.pools?.state ?? null,
         commander: ctx.commander.updatedAt !== this.commanderSent ? ctx.commander.state : null,
         god: ctx.god.blessings,
         fire: ctx.fire.version !== this.fireSent ? ctx.fire.snapshot() : null,
@@ -525,6 +528,7 @@ interface CtxState {
   eliminatedAt: (number | null)[];
   plans: Game['ctx']['offensive']['plansState'];
   outcome: Game['ctx']['outcome'];
+  pools: Pools['state'] | null;
   commander: Game['ctx']['commander']['state'] | null;
   god: GodState;
   fire: number[] | null;
@@ -633,6 +637,7 @@ export class SimView {
     });
     ctx.offensive.plansState = s.plans;
     ctx.outcome = s.outcome;
+    if (s.pools && ctx.pools) ctx.pools.state = s.pools;
     if (s.commander) ctx.commander.state = s.commander;
     ctx.god.blessings = s.god;
     if (s.fire) ctx.fire.apply(s.fire);

@@ -585,6 +585,20 @@ export interface FallingBack {
 }
 export const FallingBack = defineComponent<FallingBack>('FallingBack');
 
+/** Pulling out of the battle in a withdrawal (see pools.ts): heading for this spot on the map edge, where it leaves the field. */
+export interface Leaving {
+  x: number;
+  z: number;
+}
+export const Leaving = defineComponent<Leaving>('Leaving');
+
+/** Holding the line in front of the camp while the rest of a withdrawing army gets away (see pools.ts). */
+export interface Rearguard {
+  x: number;
+  z: number;
+}
+export const Rearguard = defineComponent<Rearguard>('Rearguard');
+
 /** A Tin Soldiers toy's clockwork (see windup.ts): run left, when it's done winding back up, when it's back on its feet, its health last tick, and which side it fell on. */
 export interface WindUp {
   left: number;

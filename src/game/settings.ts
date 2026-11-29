@@ -97,6 +97,12 @@ export interface FactionSettings {
   base?: BaseTier;
   /** Campaign techs it has researched (see techs.ts). */
   techs?: TechId[];
+  /**
+   * The strength it brings to the battle, in full armies (see pools.ts):
+   * every unit it builds is charged to it, and a camp withdraws once it's
+   * spent. Unset is no limit.
+   */
+  strength?: number;
   /** Changes to its own army on top of its doctrine and techs (see overrides.ts); set by the battle generator, not kept in the link. */
   overrides?: SideOverrides;
   /** The map edge its base or camp sits at (see world/battlefield.ts edgeSpot). Unset is its usual seat. */
@@ -252,6 +258,13 @@ export interface BattleSettings {
      * bridge makes the way to the enemy or an outpost much shorter (see commander/shortcuts.ts).
      */
     shortcuts: boolean;
+    /**
+     * Siege time limit, minutes (0 or missing is none): at it, every camp still besieging a home base
+     * withdraws, and the defenders have held (see pools.ts).
+     */
+    siegeLimit?: number;
+    /** Safety time limit, minutes (0 or missing is none): at it, the stronger army by the battle picture wins. */
+    timeLimit?: number;
   };
   units: Record<UnitId, UnitTuning>;
   /** Two or more sides, up to MAX_FACTIONS. */
@@ -332,6 +345,9 @@ export const LIMITS = {
   engineers: { min: 0, max: 4 },
   unitStat: { min: 0.25, max: 3 },
   entrants: { min: 2, max: 16 },
+  strength: { min: 0, max: 20 },
+  siegeLimit: { min: 0, max: 240 },
+  timeLimit: { min: 0, max: 240 },
 } as const;
 
 function defaultUnitTuning(): Record<UnitId, UnitTuning> {

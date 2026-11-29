@@ -134,7 +134,7 @@ export function hillSystem(ctx: SimContext): System {
         if (goal - before > left && goal - after <= left && goal > left * 2) ctx.events.emit('hillClock', { faction: owner, left });
       }
       if (after < goal) return;
-      ctx.outcome = { team, winners: ctx.sides.teams.flatMap((t, f) => (t === team ? [f] : [])), time: world.time };
+      ctx.outcome = { team, winners: ctx.sides.teams.flatMap((t, f) => (t === team ? [f] : [])), time: world.time, how: 'hill' };
       ctx.events.emit('hillHeld', { faction: owner, time: world.time });
       ctx.events.emit('battleOver', ctx.outcome);
     },

@@ -1,4 +1,5 @@
 import type { SideMods } from './overrides';
+import type { Pools, WithdrawReason } from './pools';
 import type { TraitState } from './traits';
 import type { BridgeWear } from './bridges';
 import type { Tide } from './tides';
@@ -80,6 +81,8 @@ export type GameEvents = {
   trainLaunched: { entity: Entity; outpost: number; faction: number; x: number; z: number };
   /** A carrier dropped off its squad. */
   squadDropped: { carrier: Entity; x: number; y: number; z: number; count: number };
+  /** A camp's side began a fighting withdrawal (see pools.ts): why, and where its camp is. */
+  withdrawal: { faction: number; why: WithdrawReason; x: number; z: number };
   /** Conquest only: a side has lost its last production building. */
   sideEliminated: { faction: number; time: number };
   /** Conquest only: one team is left standing (or nobody is). */
@@ -155,6 +158,12 @@ export interface Outcome {
   winners: number[];
   /** Sim time when it was decided. */
   time: number;
+  /**
+   * How: a base razed, the last attackers withdrew (their pool ran dry or they were ordered to),
+   * the defenders held out to the siege time limit, the safety time limit ran out (the stronger
+   * army won), or a team held the hill. Missing in outcomes recorded before it existed.
+   */
+  how?: 'razed' | 'withdrawal' | 'held' | 'timeLimit' | 'hill';
 }
 
 /**
@@ -189,6 +198,8 @@ export interface SimContext {
   units: Record<UnitId, UnitDef>;
   /** Per side, its techs and overrides (see overrides.ts), or null for none; missing in contexts built by hand. */
   mods?: (SideMods | null)[];
+  /** Each side's strength spent and kept, and its withdrawal (see pools.ts); missing in contexts built by hand. */
+  pools?: Pools;
   buildings: Record<BuildingId, BuildingDef>;
   /** The settings' tide stretched for this map's size (see tide.tideForMap). Read the tide from here, not from settings. */
   tide: TideSettings;

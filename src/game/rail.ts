@@ -80,7 +80,7 @@ export function railSystem(ctx: SimContext): System {
 /** Put a train on the line for a side, at `s` along it. */
 function launch(world: World, ctx: SimContext, rail: RailLine, faction: number, s: number, station: number): Train {
   const p = railAt(rail, s);
-  const e = spawnUnit(world, ctx, ctx.units.armouredTrain, faction, p.x, p.z);
+  const e = spawnUnit(world, ctx, ctx.units.armouredTrain, faction, p.x, p.z, undefined, true);
   // It answers to nobody: the rail system drives it.
   world.remove(e, Ai);
   world.req(e, Mover).speed = 0;
