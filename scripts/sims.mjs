@@ -231,7 +231,7 @@ async function main() {
     for (const s of sim.SCENARIOS) console.log(`${s.id.padEnd(16)} ${s.label} (${s.battles} battles, ${s.quick} quick)`);
     return;
   }
-  const scenarios = opts.only ? sim.SCENARIOS.filter((s) => opts.only.includes(s.id)) : sim.SCENARIOS;
+  const scenarios = opts.only ? sim.SCENARIOS.filter((s) => opts.only.includes(s.id)) : sim.SCENARIOS.filter((s) => !s.optIn);
   if (opts.only && scenarios.length !== opts.only.length) throw new Error(`Unknown scenario in --only (try --list)`);
   for (const m of opts.maps) sim.mapType(m);
   if (opts.doctrines && opts.maps.length > 0 && !opts.everyMap && 8 % opts.maps.length !== 0) {

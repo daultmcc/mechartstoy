@@ -7,6 +7,8 @@ import { TERRAIN_STYLE_IDS, TERRAIN_STYLES, TerrainStyle } from '../world/terrai
 import { MAP_OUTLINE_IDS, MAP_OUTLINES, MapOutline } from '../world/outlines';
 import { MAP_TRAIT_IDS, MAP_TRAITS } from '../world/traits';
 import { OLD_FIELD_HEAT } from '../world/scars';
+import { generateBattle } from '../campaign/generator';
+import { rollProvince } from '../campaign/roll';
 import { OUTPOST_KIND_IDS } from '../world/battlefield';
 import { OUTPOST_KINDS } from '../game/outposts';
 import { MapPreview } from './mapPreview';
@@ -522,6 +524,25 @@ export class SetupScreen {
     slider(limitRow, 'Time limit', 'timeLimit', 5, (s) => s.armies.timeLimit ?? 0, (s, v) => (s.armies.timeLimit = Math.round(v)), minutes);
     limitRow.append(el('p', { class: 'hint' }, 'At the siege limit, every forward camp still besieging a home base withdraws, and the defenders have held. At the time limit, the stronger army by the battle picture wins.'));
     this.sync.push(() => (limitRow.hidden = this.settings.mode === 'eternal'));
+    // Roll a province (see campaign/roll.ts and generator.ts): a made-up campaign battle, for a single battle.
+    const provinceRow = el('div', { class: 'inline' });
+    const rollProvinceButton = el('button', { type: 'button', title: 'Make up a campaign province, the nations fighting over it and what it remembers, and set up its battle the way the campaign will' }, 'Roll a province');
+    const provinceLine = el('p', { class: 'hint keep' });
+    provinceLine.hidden = true;
+    rollProvinceButton.addEventListener('click', () => {
+      const gen = generateBattle(rollProvince(Math.floor(Math.random() * 36 ** 6).toString(36)));
+      const next = gen.settings;
+      // The province decides the map, the sides and the limits; the rest of what's set here stays.
+      next.units = this.settings.units;
+      next.variety = this.settings.variety;
+      next.armies = { ...this.settings.armies, siegeLimit: next.armies.siegeLimit, timeLimit: next.armies.timeLimit };
+      this.settings = next;
+      provinceLine.textContent = gen.summary;
+      provinceLine.hidden = false;
+      this.changed();
+    });
+    provinceRow.append(rollProvinceButton);
+    battle.append(provinceRow, provinceLine);
     this.sync.push(() => {
       mode.set(this.settings.mode);
       modeHint.textContent = MODE_HINTS[this.settings.mode];
