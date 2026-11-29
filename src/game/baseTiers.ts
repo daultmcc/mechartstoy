@@ -111,17 +111,19 @@ export const BASE_TIERS: Record<BaseTier, BaseTierDef> = {
   },
   capital: {
     label: 'Capital',
-    blurb: "Tier 4, the nation's capital: a fortified base with a second factory",
+    blurb: "Tier 4, the nation's capital: a fortified base with a second barracks, more towers and a bigger garrison",
     camp: false,
     hq: true,
     barracks: true,
-    factories: 2,
+    factories: 1,
+    // (A second factory instead made it all but untakeable: a full camp won 8 to 10% against it, against a target of 20 to 30%; this gets 24%.)
+    more: ['barracks'],
     mechbay: true,
     signature: true,
-    towers: 2,
+    towers: 4,
     walls: true,
     houses: null,
-    opening: 1,
+    opening: 1.5,
   },
   lightCamp: {
     label: 'Light camp',

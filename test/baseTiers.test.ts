@@ -42,7 +42,7 @@ describe('uneven bases', () => {
         const tier = BASE_TIERS[id];
         const b = buildingsOf(withTier(id, seed), 0);
         expect(count(b, 'hq'), `${id} hq`).toBe(tier.hq ? 1 : 0);
-        expect(count(b, 'barracks'), `${id} barracks`).toBe(tier.barracks ? 1 : 0);
+        expect(count(b, 'barracks'), `${id} barracks`).toBe((tier.barracks ? 1 : 0) + (tier.more ?? []).filter((m) => m === 'barracks').length);
         expect(count(b, 'mechbay'), `${id} mech bay`).toBe(tier.mechbay ? 1 : 0);
         expect(count(b, 'factory'), `${id} factories`).toBe(tier.factories);
         expect(count(b, 'tankDepot'), `${id} signature`).toBe(tier.signature === true || (tier.signature === 'producing' && !!(BUILDING_DEFS.tankDepot as BuildingDef).production) ? 1 : 0);
