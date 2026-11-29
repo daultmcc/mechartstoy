@@ -352,7 +352,7 @@ export function garrisonSystem(ctx: SimContext): System {
         const def = ctx.units.trooper;
         const spot = spawnSpot(ctx, t.x + D.cos(t.heading) * 2.6, t.z - D.sin(t.heading) * 2.6, def.radius);
         if (!spot) continue;
-        const unit = spawnUnit(world, ctx, def, faction, spot.x, spot.z);
+        const unit = spawnUnit(world, ctx, def, faction, spot.x, spot.z, undefined, true);
         world.add(unit, Guard, { outpost });
         guards.set(key, (guards.get(key) ?? 0) + 1);
       }
@@ -438,7 +438,7 @@ function launchBoat(world: World, ctx: SimContext, o: Outpost): Entity | null {
       const x = o.x + D.cos(a) * r;
       const z = o.z + D.sin(a) * r;
       if (!ctx.field.contains(x, z, 2) || !naval.terrainAllowsAt(x, z) || !naval.fitsAt(x, z, def.radius)) continue;
-      const boat = spawnUnit(world, ctx, def, o.owner, x, z);
+      const boat = spawnUnit(world, ctx, def, o.owner, x, z, undefined, true);
       ctx.events.emit('outpostLaunch', { outpost: o.index, faction: o.owner, x, z });
       return boat;
     }
@@ -462,7 +462,7 @@ function callRelief(world: World, ctx: SimContext, o: Outpost): void {
       const x = e.x + ((o.x - e.x) * s) / len;
       const z = e.z + ((o.z - e.z) * s) / len;
       if (!ctx.nav.terrainAllowsAt(x, z) || ctx.nav.builtAt(x, z)) continue;
-      spawnWaveAt(world, ctx, o.owner, RELIEF_PICKS, x, z, 4);
+      spawnWaveAt(world, ctx, o.owner, RELIEF_PICKS, x, z, 4, undefined, true);
       ctx.events.emit('outpostRelief', { outpost: o.index, faction: o.owner, x, z });
       return;
     }

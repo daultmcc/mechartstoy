@@ -113,7 +113,7 @@ export function territorySystem(ctx: SimContext): System {
           if (left > 0) m.alive.set(u, left - 1);
           return left <= 0;
         });
-        if (!missing || !m.settled) {
+        if (!missing || !m.settled || ctx.pools?.halted(roster.faction)) {
           roster.refillAt = null;
           continue;
         }

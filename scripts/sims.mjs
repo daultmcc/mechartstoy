@@ -303,11 +303,15 @@ async function main() {
     console.log(`Sweep of ${opts.sweep}:`);
     console.log(sim.formatSweep(results, variants));
     console.log('');
+    const endings = sim.formatEndings(results);
+    if (endings) console.log(endings + '\n');
   } else {
     console.log(sim.formatTable(summaries, eternal));
     console.log('');
     console.log(sim.formatLengths(results.filter((r) => !eternal.has(r.scenario))));
     console.log('');
+    const endings = sim.formatEndings(results);
+    if (endings) console.log(endings + '\n');
     if (opts.doctrines || opts.latin || opts.maps.length > 1) {
       console.log(sim.formatDoctrines(results));
       console.log('');

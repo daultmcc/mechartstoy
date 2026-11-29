@@ -1,4 +1,5 @@
 import { isBoat } from '../game/caps';
+import { isCamp } from '../game/pools';
 import { FactionDef } from '../game/factions';
 import { Game, MAX_DROP } from '../game/game';
 import {
@@ -81,6 +82,7 @@ export class GodPanel {
   private readonly sync: (() => void)[] = [];
   private readonly blessList = el('div', { class: 'blessings' });
   private blessTimer = 0;
+  private poolLine: HTMLElement | null = null;
   /** A press on the map in progress with a tool. */
   private press: { x: number; y: number; start: { x: number; z: number }; last: { x: number; z: number }; level: number; dabAt: number; dragged: boolean } | null = null;
   private hover: { x: number; z: number } | null = null;
@@ -134,6 +136,7 @@ export class GodPanel {
     if (this.blessTimer <= 0) {
       this.blessTimer = 0.5;
       this.renderBlessings();
+      this.renderPool();
     }
     this.drawCursor();
   }
@@ -218,7 +221,23 @@ export class GodPanel {
       });
       everyone.append(b);
     }
-    orders.append(stance.row, rallyRow, el('div', { class: 'group' }, 'Every side at once'), everyone);
+    // A forward camp can pull out of a fight it's losing (see pools.ts); free, since it's already a loss.
+    const withdrawRow = el('div', { class: 'row' });
+    const withdrawButton = el('button', { type: 'button', class: 'wide' }, 'Withdraw');
+    withdrawButton.addEventListener('click', () => {
+      this.game.withdraw(this.side);
+      this.refresh();
+    });
+    this.poolLine = el('div', { class: 'hint' });
+    withdrawRow.append(withdrawButton);
+    orders.append(stance.row, rallyRow, withdrawRow, this.poolLine, el('div', { class: 'group' }, 'Every side at once'), everyone);
+    this.sync.push(() => {
+      const pool = this.game.ctx.pools?.sides[this.side];
+      const camp = isCamp(this.game.ctx, this.side);
+      withdrawButton.disabled = !camp || !pool || pool.state !== 'fighting' || this.game.ctx.sides.eliminated[this.side] || this.game.ctx.outcome !== null || this.game.settings.mode === 'eternal';
+      withdrawButton.title = camp ? 'Pull this side out: a rearguard holds while the rest fall back to the map edge, and the camp is blown up behind them' : 'Only a side attacking from a forward camp can withdraw (a base can’t retreat from itself)';
+      this.renderPool();
+    });
     this.sync.push(() => {
       const o = this.game.ctx.orders[this.side];
       stance.set(o?.stance ?? 'auto');
@@ -354,6 +373,19 @@ export class GodPanel {
         return row;
       }),
     );
+  }
+
+  /** The side's strength pool, if it has one, and whether it's pulling out. */
+  private renderPool(): void {
+    if (!this.poolLine) return;
+    const pool = this.game.ctx.pools?.sides[this.side];
+    const left = this.game.ctx.pools?.left(this.side) ?? null;
+    const parts: string[] = [];
+    if (pool && pool.size !== null && left !== null) parts.push(`Strength left: ${Math.round((Math.max(-pool.size, left) / pool.size) * 100)}% of ${Math.round(pool.size)}`);
+    if (pool?.state === 'withdrawing') parts.push('Withdrawing');
+    else if (pool?.state === 'gone') parts.push('Withdrawn');
+    this.poolLine.textContent = parts.join(' · ');
+    this.poolLine.hidden = parts.length === 0;
   }
 
   refresh(): void {

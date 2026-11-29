@@ -56,8 +56,8 @@ export function spawnWave(world: World, ctx: SimContext, faction: number, picks:
   spawnWaveAt(world, ctx, faction, picks, cx, cz, base.radius * 0.6, counts);
 }
 
-/** Spawn `picks` groups from the wave table round (cx, cz), each forming up somewhere within `spread` of it. */
-export function spawnWaveAt(world: World, ctx: SimContext, faction: number, picks: number, cx: number, cz: number, spread: number, counts: CategoryCounts[] = countByCategory(world, ctx.sides.count)): void {
+/** Spawn `picks` groups from the wave table round (cx, cz), each forming up somewhere within `spread` of it; `free` ones cost the side no strength (see spawnUnit). */
+export function spawnWaveAt(world: World, ctx: SimContext, faction: number, picks: number, cx: number, cz: number, spread: number, counts: CategoryCounts[] = countByCategory(world, ctx.sides.count), free = false): void {
   for (let i = 0; i < picks; i++) {
     const entry = pickEntry(ctx, faction);
     if (!canBuild(ctx, counts, faction, ctx.units[entry.unit])) continue;
@@ -77,7 +77,7 @@ export function spawnWaveAt(world: World, ctx: SimContext, faction: number, pick
         const x = gx + ctx.rng.range(-spread, spread);
         const z = gz + ctx.rng.range(-spread, spread);
         if (ctx.field.contains(x, z, 1) && ctx.nav.fitsAt(x, z, def.radius)) {
-          spawnUnit(world, ctx, def, faction, x, z, squad);
+          spawnUnit(world, ctx, def, faction, x, z, squad, free);
           counts[faction][def.category] += capCost(def);
           break;
         }

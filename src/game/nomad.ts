@@ -198,7 +198,7 @@ function crawlerFor(ctx: SimContext, camp: string): UnitId | null {
 }
 
 function launch(world: World, ctx: SimContext, id: UnitId, faction: number, x: number, z: number, slot: number): Entity {
-  const e = spawnUnit(world, ctx, ctx.units[id], faction, x, z);
+  const e = spawnUnit(world, ctx, ctx.units[id], faction, x, z, undefined, true);
   world.add(e, Nomad, { slot, packAt: null });
   return e;
 }

@@ -134,13 +134,23 @@ export class Ticker {
     });
     events.on('hillAllIn', (e) => this.game === game && e.faction >= 0 && e.faction < this.factions.length && this.say([this.side(e.faction), ' throws everything at the hill']));
     events.on('hillHeld', (e) => this.game === game && e.faction >= 0 && e.faction < this.factions.length && this.say([this.side(e.faction), ' held the hill']));
-    events.on('sideEliminated', (e) => this.game === game && this.say([this.side(e.faction), ' is out of the war']));
+    events.on('withdrawal', (e) => {
+      if (this.game !== game || e.faction < 0 || e.faction >= this.factions.length) return;
+      const why = e.why === 'spent' ? ', its strength spent' : e.why === 'siege' ? ': the siege has run out of time' : '';
+      this.say([this.side(e.faction), ` withdraws${why}. A rearguard holds while the rest fall back`]);
+    });
+    events.on('sideEliminated', (e) => {
+      if (this.game !== game) return;
+      const pool = game.ctx.pools?.sides[e.faction];
+      this.say([this.side(e.faction), pool && pool.state === 'gone' ? ' has left the field' : ' is out of the war']);
+    });
     events.on('battleOver', (o) => {
       if (this.game !== game) return;
       if (o.winners.length === 0) return this.say(['Nobody is left standing']);
       const parts: (string | HTMLElement)[] = [];
       o.winners.forEach((f, i) => parts.push(...(i > 0 ? [i === o.winners.length - 1 ? ' and ' : ', '] : []), this.side(f)));
-      this.say([...parts, o.winners.length === 1 ? ' wins the battle' : ' win the battle']);
+      const how = o.how === 'withdrawal' ? ': the attack was called off' : o.how === 'held' ? ': the line held' : o.how === 'timeLimit' ? ' on time, with the stronger army' : '';
+      this.say([...parts, o.winners.length === 1 ? ' wins the battle' : ' win the battle', how]);
     });
   }
 
@@ -151,7 +161,7 @@ export class Ticker {
     const { offensive, sides } = game.ctx;
     const time = game.world.time;
     for (let f = 0; f < this.factions.length; f++) {
-      const now = !sides.eliminated[f] && offensive.attacking(f, time);
+      const now = !sides.eliminated[f] && !game.ctx.pools?.halted(f) && offensive.attacking(f, time);
       if (now && !this.attacking[f]) {
         const target = sides.target(f, offensive.attack(f, time));
         const hill = game.ctx.hill ? game.ctx.outposts[game.ctx.hill.outpost] : null;

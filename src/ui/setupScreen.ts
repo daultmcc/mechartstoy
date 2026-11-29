@@ -246,6 +246,24 @@ export class SetupScreen {
         else delete f.edge;
         this.changed();
       });
+      // The strength it brings, in full armies (see pools.ts); empty is no limit.
+      const pool = el('input', {
+        type: 'number',
+        class: 'pool',
+        min: '0',
+        max: String(LIMITS.strength.max),
+        step: '0.5',
+        placeholder: 'No pool',
+        'aria-label': `Side ${i + 1} strength pool`,
+        title: 'Strength it brings, in full armies (1 fills its caps once; an ordinary battle uses 4 to 8). Every unit it builds is charged to it, and a forward camp withdraws once it is spent. Empty is no limit.',
+      });
+      pool.addEventListener('change', () => {
+        const f = this.settings.factions[i];
+        const v = Number(pool.value);
+        if (pool.value.trim() !== '' && Number.isFinite(v) && v > 0) f.strength = Math.min(LIMITS.strength.max, v);
+        else delete f.strength;
+        this.changed();
+      });
       // Campaign techs it brings (see techs.ts): a few common ones for now.
       const techs = el('details', { class: 'techs' });
       const techSummary = el('summary', { title: 'Campaign techs this side has researched' });
@@ -300,7 +318,7 @@ export class SetupScreen {
         this.rebuildSides();
         this.changed();
       });
-      row.append(color, name, doctrine, style, team, lock, remove, base, edge, techs);
+      row.append(color, name, doctrine, style, team, lock, remove, base, edge, pool, techs);
       this.sideList.append(row);
       return () => {
         const n = this.settings.factions.length;
@@ -314,6 +332,7 @@ export class SetupScreen {
         base.value = f.base ?? DEFAULT_BASE_TIER;
         base.title = BASE_TIERS[f.base ?? DEFAULT_BASE_TIER].blurb;
         edge.value = f.edge ?? '';
+        if (document.activeElement !== pool) pool.value = f.strength !== undefined ? String(f.strength) : '';
         const has = new Set(f.techs ?? []);
         for (const { t, box } of ticks) box.checked = has.has(t);
         techSummary.textContent = has.size ? `Techs: ${[...has].map((t) => TECHS[t].name).join(', ')}` : 'Techs: none';
@@ -494,6 +513,14 @@ export class SetupScreen {
     battle.append(holdRow);
     slider(holdRow, 'Hold to win', 'hillHold', 15, (s) => s.armies.hillHold, (s, v) => (s.armies.hillHold = v), (v) => `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, '0')}`);
     this.sync.push(() => (holdRow.hidden = this.settings.mode !== 'hill'));
+    // Time limits (see pools.ts), for battles that end.
+    const limitRow = el('div');
+    battle.append(limitRow);
+    const minutes = (v: number) => (v === 0 ? 'None' : `${v} min`);
+    slider(limitRow, 'Siege limit', 'siegeLimit', 5, (s) => s.armies.siegeLimit ?? 0, (s, v) => (s.armies.siegeLimit = Math.round(v)), minutes);
+    slider(limitRow, 'Time limit', 'timeLimit', 5, (s) => s.armies.timeLimit ?? 0, (s, v) => (s.armies.timeLimit = Math.round(v)), minutes);
+    limitRow.append(el('p', { class: 'hint' }, 'At the siege limit, every forward camp still besieging a home base withdraws, and the defenders have held. At the time limit, the stronger army by the battle picture wins.'));
+    this.sync.push(() => (limitRow.hidden = this.settings.mode === 'eternal'));
     this.sync.push(() => {
       mode.set(this.settings.mode);
       modeHint.textContent = MODE_HINTS[this.settings.mode];
@@ -1085,7 +1112,7 @@ export class SetupScreen {
     factions.append(
       list,
       presets,
-      el('p', { class: 'hint' }, 'Sides on the same team are allies and start next to each other. More sides make a bigger map. Each side picks a doctrine, the kind of army it fields (hover over one for what it brings), and a Commander style, how it plays. Under it, what it starts from: a base, from a frontier post to a capital (developed is the usual), or an attacking forward camp, and the map edge it sits at, and any campaign techs it brings. A locked side (🔒) keeps its doctrine, name and colour through re-rolls.'),
+      el('p', { class: 'hint' }, 'Sides on the same team are allies and start next to each other. More sides make a bigger map. Each side picks a doctrine, the kind of army it fields (hover over one for what it brings), and a Commander style, how it plays. Under it, what it starts from: a base, from a frontier post to a capital (developed is the usual), or an attacking forward camp, the map edge it sits at, the strength it brings (in full armies: every unit it builds is charged to it, and a camp withdraws once it is spent), and any campaign techs it brings. A locked side (🔒) keeps its doctrine, name and colour through re-rolls.'),
       sidesHint,
     );
     slider(factions, 'Team boost', 'evenTeams', 0.05, (s) => s.armies.evenTeams, (s, v) => (s.armies.evenTeams = v), (v) =>

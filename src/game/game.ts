@@ -30,6 +30,7 @@ import { newSquad, spawnBuilding, spawnUnit } from './spawn';
 import * as D from '../core/dmath';
 import { aiSystem } from './systems/ai';
 import { conquestSystem } from './systems/conquest';
+import { Pools, strengthSystem, withdraw } from './pools';
 import { createHill, hillSystem } from './hill';
 import { constructionSystem } from './systems/construction';
 import { deathSystem, wreckSystem } from './systems/death';
@@ -81,7 +82,9 @@ export type Command =
   | { type: 'spawn'; unit: UnitId; faction: number; x: number; z: number; count?: number }
   | { type: 'power'; power: Power }
   | { type: 'rally'; faction: number; point: { x: number; z: number } | null }
-  | { type: 'stance'; faction: number; stance: Stance };
+  | { type: 'stance'; faction: number; stance: Stance }
+  /** Order a camp's side to withdraw (see pools.ts). */
+  | { type: 'withdraw'; faction: number };
 
 export interface GameOptions {
   /** Place bases, the town and opening armies. Tests turn this off for controlled scenarios. */
@@ -147,6 +150,7 @@ export class Game {
       settings,
       units: tunedUnits(settings),
       mods: [],
+      pools: new Pools(settings.factions.length),
       buildings: tunedBuildings(settings),
       tide,
       lanes: new Lanes(this.field, nav, seed),
@@ -179,6 +183,8 @@ export class Game {
     };
 
     this.ctx.mods = sideMods(this.ctx.units, settings.factions);
+    // What a unit cost is forgotten once it's gone, so a long Eternal war doesn't keep a list of every unit ever built.
+    this.world.onDestroy((e) => this.ctx.pools?.forfeit(e));
     // Order matters: snapshot first, then index, decide, move, fight, and clean up.
     const ctx = this.ctx;
     ctx.hill = createHill(ctx, settings.factions.length);
@@ -231,6 +237,7 @@ export class Game {
       townSystem(ctx),
       outpostSystem(ctx),
       constructionSystem(ctx),
+      strengthSystem(ctx),
       conquestSystem(ctx),
       hillSystem(ctx),
       // Last: it only reads the battle (see commander/commander.ts).
@@ -282,6 +289,11 @@ export class Game {
     this.command({ type: 'stance', faction, stance });
   }
 
+  /** Order a camp's side to withdraw from the battle (see pools.ts). */
+  withdraw(faction: number): void {
+    this.command({ type: 'withdraw', faction });
+  }
+
   /** Apply a player command (or forward it, see `forward`). For a drop, whether it worked. */
   command(c: Command): boolean {
     if (!this.forward) return this.apply(c);
@@ -299,7 +311,7 @@ export class Game {
         if (spots.length === 0 || c.faction < 0 || c.faction >= this.ctx.sides.count) return false;
         // Dropped together, they move together.
         const squad = newSquad(this.ctx);
-        for (const p of spots) spawnUnit(this.world, this.ctx, this.ctx.units[c.unit], c.faction, p.x, p.z, squad);
+        for (const p of spots) spawnUnit(this.world, this.ctx, this.ctx.units[c.unit], c.faction, p.x, p.z, squad, true);
         this.events.emit('godUsed', { power: { kind: 'drop', unit: c.unit, count: spots.length, faction: c.faction }, x: c.x, z: c.z });
         return true;
       }
@@ -314,6 +326,8 @@ export class Game {
       case 'stance':
         this.ctx.orders[c.faction].stance = c.stance;
         return true;
+      case 'withdraw':
+        return withdraw(this.world, this.ctx, c.faction, 'ordered');
     }
   }
 

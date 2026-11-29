@@ -1,3 +1,4 @@
+import type { StrengthReport } from '../game/pools';
 import { hashSeed } from '../core/rng';
 import { Game, SIM_HZ } from '../game/game';
 import { BattleSettings, defaultFaction, defaultSettings, factionDefs } from '../game/settings';
@@ -104,6 +105,12 @@ export interface SideResult {
   share?: number;
   /** Per unit or building type: built, lost, kills, and who it killed and was killed by. */
   units: Record<string, TypeStats>;
+  /**
+   * Strength in full armies (see game/pools.ts): its pool (null for none), what it built and what
+   * came back (survivors by health, and units that got off the field), and when and why it
+   * withdrew (minutes in), if it did. Missing in results saved before it existed.
+   */
+  pool?: { size: number | null; spent: number; kept: number; withdrew: string | null; at: number | null };
 }
 
 export interface BattleResult {
@@ -121,6 +128,8 @@ export interface BattleResult {
   winner: number | null;
   /** How decisively it was won: the winning team's share of the armies' strength at the end (0.5 to 1 in a two-team battle), or null. */
   margin?: number | null;
+  /** How it ended (see Outcome.how): razed, withdrawal, held, timeLimit, hill; missing if undecided. */
+  how?: string;
   /** With --sweep: the setting and value this battle was played with, e.g. "tforce=0.5". */
   variant?: string;
   sides: SideResult[];
@@ -261,6 +270,12 @@ function armyStrength(game: Game): number[] {
   return out;
 }
 
+/** A side's strength report in full armies, rounded for the results file. */
+function poolResult(r: StrengthReport): SideResult['pool'] {
+  const a = (x: number) => Math.round((x / Math.max(1, r.army)) * 100) / 100;
+  return { size: r.size === null ? null : a(r.size), spent: a(r.spent), kept: a(r.kept), withdrew: r.withdrew, at: r.withdrewAt === null ? null : Math.round((r.withdrewAt / 60) * 10) / 10 };
+}
+
 /** Each side's team's share of all the armies' strength (an even share if nobody has an army). */
 function teamShares(strength: number[], teams: number[]): number[] {
   const total = strength.reduce((a, b) => a + b, 0);
@@ -314,6 +329,7 @@ export function runBattle(scenario: Scenario, battle: number, now: () => number 
   game.events.on('buildingDestroyed', (e) => {
     if (e.faction >= 0 && e.faction < names.length && (e.def.id === 'hq' || e.def.production)) moments.push({ minute: minute(), kind: 'base', side: e.faction, text: `${names[e.faction]} lost its ${e.def.name.toLowerCase()}` });
   });
+  game.events.on('withdrawal', (e) => moments.push({ minute: minute(), kind: 'out', side: e.faction, text: `${names[e.faction]} withdrew (${e.why})` }));
   game.events.on('sideEliminated', (e) => moments.push({ minute: e.time / 60, kind: 'out', side: e.faction, text: `${names[e.faction]} is out` }));
   /** Each side's team's share of the armies' strength at every sample, for the closest moment. */
   const shareTrack: { minute: number; shares: number[] }[] = [];
@@ -349,6 +365,7 @@ export function runBattle(scenario: Scenario, battle: number, now: () => number 
     }
   }
   const outcome = game.outcome;
+  const pools = game.ctx.pools?.report(game.world);
   if (options.timeline && ticks % (SIM_HZ * TIMELINE_EVERY) !== 0) timeline.push(timelinePoint(game));
   const endStrength = armyStrength(game);
   const endShares = teamShares(endStrength, teams);
@@ -371,6 +388,7 @@ export function runBattle(scenario: Scenario, battle: number, now: () => number 
     minutes: (outcome ? outcome.time : game.world.time) / 60,
     decided: outcome !== null && outcome.team !== null,
     winner: outcome && outcome.team !== null ? teamOrder.indexOf(outcome.team) + 1 : null,
+    ...(outcome?.how ? { how: outcome.how } : {}),
     margin: winnerSide >= 0 ? endShares[winnerSide] : null,
     sides: settings.factions.map((f, i) => ({
       name: names[i],
@@ -385,6 +403,7 @@ export function runBattle(scenario: Scenario, battle: number, now: () => number 
       strength: endStrength[i],
       share: shareSum[i] / samples,
       units: game.stats.sides[i].types,
+      ...(pools ? { pool: poolResult(pools[i]) } : {}),
     })),
     msPerTick: (now() - start) / Math.max(1, ticks),
     worstMs,
@@ -1446,6 +1465,29 @@ export function formatNiche(results: BattleResult[]): string {
 }
 
 /** Length spread for a scenario: share finished by 20, 30 and 45 minutes, and the 90th percentile. */
+/**
+ * How battles ended, per group (sweep variant, else scenario), when any side
+ * had a strength pool or a time limit decided one: shares by ending, and
+ * for withdrawals how often, when, how long the pull-out took, and how much
+ * of what the withdrawing side built came back. Empty if nothing to say.
+ */
+export function formatEndings(results: BattleResult[]): string {
+  const relevant = results.some((r) => (r.how && r.how !== 'razed' && r.how !== 'hill') || r.sides.some((s) => s.pool?.size !== null && s.pool?.size !== undefined));
+  if (!relevant) return '';
+  const groups = [...new Set(results.map((r) => r.variant ?? r.scenario))];
+  const rows = groups.map((g) => {
+    const rs = results.filter((r) => (r.variant ?? r.scenario) === g);
+    const share = (how: string | undefined) => pct(rs.filter((r) => r.how === how).length / rs.length);
+    const out = rs.flatMap((r) => r.sides.filter((s) => s.pool?.withdrew).map((s) => ({ r, s })));
+    const at = out.map(({ s }) => s.pool!.at ?? 0);
+    const took = out.map(({ r, s }) => r.minutes - (s.pool!.at ?? r.minutes));
+    const kept = out.map(({ s }) => (s.pool!.spent > 0 ? s.pool!.kept / s.pool!.spent : 0));
+    const spent = rs.flatMap((r) => r.sides.map((s) => s.pool?.spent ?? 0));
+    return [g, String(rs.length), share('razed'), share('withdrawal'), share('held'), share('timeLimit'), pct(rs.filter((r) => !r.decided).length / rs.length), String(out.length), out.length ? min(median(at)) : '-', out.length ? min(median(took)) : '-', out.length ? pct(mean(kept)) : '-', spent.length ? mean(spent).toFixed(1) : '-'];
+  });
+  return ['Endings (strength in full armies):', formatGrid(['Group', 'Battles', 'Razed', 'Withdrew', 'Held', 'On time', 'Undecided', 'Withdrawals', 'At', 'Pull-out', 'Kept', 'Spent/side'], rows)].join('\n');
+}
+
 export function formatLengths(results: BattleResult[]): string {
   const scenarios = [...new Set(results.map((r) => r.scenario))];
   const rows = scenarios.map((s) => {
