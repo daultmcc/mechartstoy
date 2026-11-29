@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BASE_TIER_IDS, BASE_TIERS, BaseTier, MapEdge } from '../src/game/baseTiers';
 import { Building, Faction, Transform, Unit } from '../src/game/components';
+import { BUILDING_DEFS, BuildingDef } from '../src/game/buildings';
 import { Game } from '../src/game/game';
 import { defaultSettings } from '../src/game/settings';
 import { settingsFromParams, settingsToParams } from '../src/ui/settingsUrl';
@@ -44,7 +45,7 @@ describe('uneven bases', () => {
         expect(count(b, 'barracks'), `${id} barracks`).toBe(tier.barracks ? 1 : 0);
         expect(count(b, 'mechbay'), `${id} mech bay`).toBe(tier.mechbay ? 1 : 0);
         expect(count(b, 'factory'), `${id} factories`).toBe(tier.factories);
-        expect(count(b, 'tankDepot'), `${id} signature`).toBe(tier.signature ? 1 : 0);
+        expect(count(b, 'tankDepot'), `${id} signature`).toBe(tier.signature === true || (tier.signature === 'producing' && !!(BUILDING_DEFS.tankDepot as BuildingDef).production) ? 1 : 0);
         expect(count(b, 'citadelWall') > 0, `${id} walls`).toBe(tier.walls);
         const t = count(b, 'tower');
         if (tier.towers === null) expect(t, `${id} towers`).toBe(0);

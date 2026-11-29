@@ -25,8 +25,12 @@ export interface BaseTierDef {
   factories: number;
   /** The mech bay, which builds most doctrines' super units. */
   mechbay: boolean;
-  /** The doctrine's signature building (see DoctrineDef.signature). */
-  signature: boolean;
+  /**
+   * The doctrine's signature building (see DoctrineDef.signature): 'producing'
+   * only when it turns out units (a doctrine that leans on one needs it; one
+   * whose signature builds nothing gets its units from the factory).
+   */
+  signature: boolean | 'producing';
   /**
    * Guard towers across the front, against the usual three tried (of which
    * the factory's and barracks' aprons usually leave room for the middle
@@ -118,14 +122,14 @@ export const BASE_TIERS: Record<BaseTier, BaseTierDef> = {
   },
   lightCamp: {
     label: 'Light camp',
-    blurb: 'An attack with a small share of the army: a command post, a factory and a barracks, no towers',
+    blurb: 'An attack with a small share of the army: a command post, a factory and a barracks (and the signature building, if it builds units), no towers',
     camp: true,
     // (Without its command post, the camp's two buildings fell to the first attack on it: 0 wins in 231 against a developed base.)
     hq: true,
     barracks: true,
     factories: 1,
     mechbay: false,
-    signature: false,
+    signature: 'producing',
     towers: null,
     walls: false,
     houses: 0,

@@ -130,6 +130,7 @@ export function layoutBase(field: Battlefield, site: BaseSite, rng: Rng, extras:
   if (tier.mechbay) layout.tryPlaceProducer({ building: 'mechbay', faction: f, ...at(Math.PI - 0.9, 10), heading: forward });
   // The doctrine's signature building: on the shore if it's coastal and there is one, else in the first free spot round the back.
   let signature = tier.signature ? extras.signature : undefined;
+  if (tier.signature === 'producing' && signature && !(BUILDING_DEFS[signature] as BuildingDef).production) signature = undefined;
   if (signature && (BUILDING_DEFS[signature] as BuildingDef).coastal) {
     const shore = findShore(field, site, BUILDING_DEFS[signature].radius, (x, z, r) => layout.fits(x, z, r));
     if (shore) layout.tryPlaceProducer({ building: signature, faction: f, ...shore });
