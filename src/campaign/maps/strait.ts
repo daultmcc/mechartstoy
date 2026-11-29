@@ -46,6 +46,8 @@ export const STRAIT: CampaignMap = {
     { id: 'garstead', name: 'Garstead', x: 28, y: 82, band: 'coast', features: ['landing'], development: 2, nation: 'teal' },
     { id: 'larkmere', name: 'Larkmere', x: 72, y: 82, band: 'coast', features: ['tidal'], development: 2, nation: 'teal' },
   ],
+  // Half of 12 provinces is only two taken from the others: too small a win with three nations (campaign sims, PR 4).
+  settings: { winShare: 2 / 3 },
   links: [
     // Inside each nation.
     ['vellmark', 'ardreach', 'land'],

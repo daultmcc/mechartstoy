@@ -212,31 +212,43 @@ describe('a turn', () => {
     expect(seen[0].attackers.map((a) => a.nation)).toEqual(['crimson', 'teal']);
   });
 
-  it('screens fall on enemies that move in next door; evaders fall back from a stronger attack', () => {
-    const c = newCampaign('strait', 'alpha');
-    const teal = raiseArmy(c, 'teal', 'norbridge', 2);
-    teal.stance = 'screen';
-    const ard = raiseArmy(c, 'cobalt', 'ardreach', 2);
+  it('screens strike weaker enemies that move up next door, without taking ground; evaders fall back from a stronger attack', () => {
     const seen: Parameters<Resolver>[0][] = [];
-    const next = playTurn(c, scripted({ cobalt: [{ type: 'move', army: army(c, 'cobalt', 'kestford').id, to: 'ardreach' }] }), (req, rng) => (seen.push(req), quickResolve(req, rng)));
-    // Kestford's army moved to Ardreach, which Norbridge doesn't border: no screen. Move one that does.
+    const watch: Resolver = (req, rng) => {
+      seen.push(req);
+      const r = fixed('attackers')(req, rng);
+      r.sides[0] = { spent: 2, kept: 0, withdrew: false };
+      return r;
+    };
+    // A move next door to nobody's screen: no battle.
+    const c = newCampaign('strait', 'alpha');
+    raiseArmy(c, 'teal', 'norbridge', 2).stance = 'screen';
+    playTurn(c, scripted({ cobalt: [{ type: 'move', army: army(c, 'cobalt', 'vellmark').id, to: 'ardreach' }] }), watch);
     expect(seen).toHaveLength(0);
-    expect(next.armies.filter((a) => a.province === 'ardreach' && a.nation === 'cobalt')).toHaveLength(2);
+    // A screen weaker than the army moving up lets it be.
+    playTurn(c, scripted({ cobalt: [{ type: 'move', army: army(c, 'cobalt', 'vellmark').id, to: 'kestford' }] }), watch);
+    expect(seen).toHaveLength(0);
+    // A stronger one strikes it, as a meeting engagement against that army alone, and throws it back the way it came.
     const c2 = newCampaign('strait', 'alpha');
-    raiseArmy(c2, 'teal', 'norbridge', 2).stance = 'screen';
+    const screen = raiseArmy(c2, 'teal', 'norbridge', 6);
+    screen.stance = 'screen';
     const mover = army(c2, 'cobalt', 'vellmark');
-    expect(neighbours(c2, 'vellmark')).toContain('kestford');
-    playTurn(c2, scripted({ cobalt: [{ type: 'move', army: mover.id, to: 'kestford' }] }), (req, rng) => (seen.push(req), quickResolve(req, rng)));
-    expect(seen.map((r) => [r.province.id, r.meeting, r.attackers[0].nation])).toEqual([['kestford', true, 'teal']]);
-    expect(ard).toBeTruthy();
+    const after = playTurn(c2, scripted({ cobalt: [{ type: 'move', army: mover.id, to: 'kestford' }] }), watch);
+    expect(seen.map((r) => [r.province.id, r.meeting, r.attackers[0].nation, r.defender?.strength])).toEqual([['kestford', true, 'teal', 5]]);
+    expect(province(after, 'kestford').owner).toBe('cobalt');
+    expect(province(after, 'kestford').development).toBe(2);
+    expect(after.armies.find((a) => a.id === mover.id)).toMatchObject({ province: 'vellmark', strength: 3 });
+    expect(after.armies.find((a) => a.id === screen.id)?.province).toBe('norbridge');
+    expect(after.log.at(-1)!.battles![0].strike).toBe(true);
+    expect(checkCampaign(after)).toEqual([]);
 
     const c3 = newCampaign('strait', 'alpha');
     const k = army(c3, 'cobalt', 'kestford');
     k.stance = 'evade';
     army(c3, 'crimson', 'caelwold').strength = 6;
-    const after = playTurn(c3, scripted({ crimson: [{ type: 'attack', army: army(c3, 'crimson', 'caelwold').id, to: 'kestford' }] }), fixed('attackers'));
-    expect(after.armies.find((a) => a.id === k.id)?.province).not.toBe('kestford');
-    expect(after.log.at(-1)!.lines.join(' ')).toMatch(/fell back from Kestford/);
+    const after3 = playTurn(c3, scripted({ crimson: [{ type: 'attack', army: army(c3, 'crimson', 'caelwold').id, to: 'kestford' }] }), fixed('attackers'));
+    expect(after3.armies.find((a) => a.id === k.id)?.province).not.toBe('kestford');
+    expect(after3.log.at(-1)!.lines.join(' ')).toMatch(/fell back from Kestford/);
   });
 
   it('merges armies crowded into one province', () => {

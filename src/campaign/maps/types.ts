@@ -42,4 +42,6 @@ export interface CampaignMap {
   provinces: MapProvince[];
   links: [string, string, LinkKind][];
   nations: MapNation[];
+  /** The map's own campaign settings, over the defaults (state.ts). */
+  settings?: { winShare?: number; turnLimit?: number; attacksPerTurn?: number };
 }
