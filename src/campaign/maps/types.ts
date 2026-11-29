@@ -61,5 +61,5 @@ export interface CampaignMap {
   /** The coastline, for maps drawn with one (generated maps); provinces are then the Voronoi cells of their middles, on land. */
   land?: { width: number; height: number; blobs: LandBlob[] };
   /** The map's own campaign settings, over the defaults (state.ts). */
-  settings?: { winShare?: number; turnLimit?: number; attacksPerTurn?: number };
+  settings?: { winShare?: number; turnLimit?: number; attacksPerTurn?: number; provincesPerAttack?: number };
 }

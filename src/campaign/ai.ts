@@ -4,7 +4,7 @@ import { TECH_IDS } from '../game/techs';
 import { edgeFactor } from './matchups';
 import { MAX_ARMY, Order, RAISE_DEVELOPMENT, TECH_COST } from './orders';
 import { QUICK, winChance } from './quick';
-import { Army, armiesIn, battleRequest, Campaign, CampaignProvince, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, Stance } from './state';
+import { Army, armiesIn, attacksFor, battleRequest, Campaign, CampaignProvince, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, Stance } from './state';
 import type { DecisionMaker } from './turn';
 import { reach, RESERVE_CAP } from './turn';
 
@@ -110,7 +110,7 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
   // 2. The best attack.
   const used = new Set<string>();
   const targets = new Set<string>();
-  for (let n = 0; n < c.settings.attacksPerTurn; n++) {
+  for (let n = 0; n < attacksFor(c, nation); n++) {
     let best: { score: number; target: string; armies: Army[] } | null = null;
     const enemy = new Set(mine.filter((a) => !used.has(a.id)).flatMap((a) => neighbours(c, a.province).filter((q) => province(c, q).owner !== nation && !targets.has(q))));
     for (const t of [...enemy].sort()) {
@@ -189,14 +189,19 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
   }
 
   // 5. A new army where one is most needed, and research.
-  const spare = me.reserve - w.keepReserve;
-  if (spare >= 2) {
+  let spare = me.reserve - w.keepReserve;
+  const raised = new Map<string, number>();
+  for (let r = 0; r < (c.settings.aiRaise ?? 1) && spare >= 2; r++) {
     const places = own
-      .filter((p) => p.development >= RAISE_DEVELOPMENT && supplied.has(p.id) && mine.filter((a) => a.province === p.id).length < MAX_ARMIES_PER_PROVINCE)
+      .filter((p) => p.development >= RAISE_DEVELOPMENT && supplied.has(p.id) && mine.filter((a) => a.province === p.id).length + (raised.get(p.id) ?? 0) < MAX_ARMIES_PER_PROVINCE)
       // A little noise, so ties don't always go the same way (alphabetically).
-      .map((p) => ({ id: p.id, n: need(p.id, (holding.get(p.id) ?? 0) + (coming.get(p.id) ?? 0) - (leaving.get(p.id) ?? 0)) + rng.range(0, 0.05) }))
+      .map((p) => ({ id: p.id, n: need(p.id, (holding.get(p.id) ?? 0) + (coming.get(p.id) ?? 0) - (leaving.get(p.id) ?? 0) + (raised.get(p.id) ?? 0) * RAISE_TO) + rng.range(0, 0.05) }))
       .sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
-    if (places[0] && (places[0].n > 0.5 || mine.length < 2)) orders.push({ type: 'raise', province: places[0].id, strength: Math.min(RAISE_TO, MAX_ARMY, Math.floor(spare)) });
+    if (!(places[0] && (places[0].n > 0.5 || (mine.length < 2 && r === 0)))) break;
+    const strength = Math.min(RAISE_TO, MAX_ARMY, Math.floor(spare));
+    orders.push({ type: 'raise', province: places[0].id, strength });
+    raised.set(places[0].id, (raised.get(places[0].id) ?? 0) + 1);
+    spare -= strength;
   }
   let research = me.research;
   const open = TECH_IDS.filter((t) => !me.techs.includes(t));

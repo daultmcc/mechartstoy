@@ -214,7 +214,7 @@ export function generateMap(spec: MapSpec): CampaignMap {
     for (const c of cs) centres.push({ x: c[0], y: c[1], nation: ni });
   });
 
-  // Every point to its nearest centre; a province's centre then moves onto its land (the middle of its points, snapped to the nearest one).
+  // Every point to its nearest centre.
   const prov = new Int16Array(cols * rows).fill(-1);
   const members: number[][] = centres.map(() => []);
   for (const k of cells) {
@@ -227,6 +227,15 @@ export function generateMap(spec: MapSpec): CampaignMap {
     members[c].push(k);
   }
   const keep = centres.map((_, i) => members[i].length > 0);
+  // A province wrapped round a bay can have its middle out at sea: snap it to the nearest of its own land.
+  centres.forEach((c, i) => {
+    if (!members[i].length || onLand(c.x, c.y)) return;
+    [c.x, c.y] = nearest(
+      members[i].map((k) => [px(k % cols), py(Math.floor(k / cols))] as [number, number]),
+      c.x,
+      c.y,
+    );
+  });
   // 4. Neighbours over land, and coasts.
   const border = new Map<string, number>();
   const coastal = centres.map(() => false);

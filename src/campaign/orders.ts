@@ -1,5 +1,5 @@
 import { isTech, TechId } from '../game/techs';
-import { armiesIn, Campaign, linkBetween, MAX_ARMIES_PER_PROVINCE, nationOf, province, Stance, STANCES } from './state';
+import { armiesIn, attacksFor, Campaign, linkBetween, MAX_ARMIES_PER_PROVINCE, nationOf, province, Stance, STANCES } from './state';
 
 /*
  * Orders (campaign plan, PR 3): the only way anything changes a campaign.
@@ -71,7 +71,7 @@ export function checkOrders(c: Campaign, nation: string, orders: Order[]): { kep
           if (order.type === 'move' && owner !== nation) return 'can only move into our own provinces';
           if (order.type === 'attack' && owner === nation) return 'can only attack another nation';
           if (order.type === 'attack' && !targets.has(order.to)) {
-            if (targets.size >= c.settings.attacksPerTurn) return 'no attacks left this turn';
+            if (targets.size >= attacksFor(c, nation)) return 'no attacks left this turn';
             targets.add(order.to);
           }
           busy.add(army.id);

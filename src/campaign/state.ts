@@ -68,9 +68,44 @@ export interface CampaignSettings {
   turnLimit: number;
   /** Share of all provinces that wins outright. */
   winShare: number;
+  /**
+   * A nation gets one more attack a turn for every this many provinces it
+   * holds past the first lot (0 for never): an empire fights on more fronts
+   * than a nation of four provinces, so the big maps don't stall once a few
+   * large nations face each other (campaign sims, PR 6).
+   */
+  provincesPerAttack: number;
+  /** Development levels a province loses when taken (unset: the aftermath's own rule, one or two by how the base fell). */
+  captureLoss?: number;
+  /**
+   * A nation that has lost its capital and holds no more than this share of
+   * the provinces it started with gives up: what it has left goes to whoever
+   * holds its old capital (unset or 0: nations fight to the last province).
+   */
+  capitulate?: number;
+  /** EXPERIMENT: capitulate even with the capital held. */
+  surrender?: boolean;
+  /** EXPERIMENT: a province with no friendly neighbour loses a development level a turn, down to 1. */
+  siege?: boolean;
+  /** EXPERIMENT: no reserve defence in provinces cut off from the capital. */
+  cutOffReserve?: boolean;
+  /** EXPERIMENT: most armies the AI raises a turn. */
+  aiRaise?: number;
+  /** EXPERIMENT: industry per army. */
+  industryPerArmy?: number;
+  /** EXPERIMENT: submission ratio. */
+  submit?: number;
 }
 
-export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5 };
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5, provincesPerAttack: 0 };
+
+/** How many attacks a nation may launch this turn. */
+export function attacksFor(c: Campaign, nation: string): number {
+  const per = c.settings.provincesPerAttack ?? 0;
+  if (!per) return c.settings.attacksPerTurn;
+  const held = c.provinces.filter((p) => p.owner === nation).length;
+  return Math.max(c.settings.attacksPerTurn, Math.ceil(held / per));
+}
 
 /** What happened in a turn, kept for the turn report and for replaying it. */
 export interface TurnRecord {
@@ -252,7 +287,7 @@ export function battleRequest(c: Campaign, target: string, attackers: { army: Ar
     turn: c.turn,
     attackers: attackers.map((a) => toBattle(a.army, a.from)),
     defender,
-    reserve: owner.reserve,
+    reserve: c.settings.cutOffReserve && !supplyReach(c, p.owner).has(p.id) ? 0 : owner.reserve,
     ...(meeting ? { meeting: true } : {}),
   };
 }
@@ -323,3 +358,20 @@ export function checkCampaign(c: Campaign): string[] {
 
 /** Armies of one nation that may share a province (more must merge). */
 export const MAX_ARMIES_PER_PROVINCE = 2;
+
+/** Provinces joined to a nation's capital through its own (as turn.ts reach). */
+export function supplyReach(c: Campaign, nation: string): Set<string> {
+  const n = nationOf(c, nation);
+  const out = new Set<string>();
+  if (!n.capital) return out;
+  const queue = [n.capital];
+  out.add(n.capital);
+  while (queue.length) {
+    for (const q of neighbours(c, queue.shift()!)) {
+      if (out.has(q) || province(c, q).owner !== nation) continue;
+      out.add(q);
+      queue.push(q);
+    }
+  }
+  return out;
+}
