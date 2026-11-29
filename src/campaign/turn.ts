@@ -47,6 +47,13 @@ export const INDUSTRY = [1, 2, 3, 3, 5];
 export const INDUSTRY_PER_ARMY = 6;
 /** Most a reserve can hold, in full armies. */
 export const RESERVE_CAP = 10;
+
+/** The most a nation can hold in reserve: RESERVE_CAP, or more for an empire with reservePerProvince set. */
+export function reserveCap(c: Campaign, nation: string): number {
+  const per = c.settings.reservePerProvince ?? 0;
+  if (!per) return RESERVE_CAP;
+  return Math.max(RESERVE_CAP, per * c.provinces.filter((p) => p.owner === nation).length);
+}
 /** Strength a supplied army gains from the reserve each turn. */
 export const REINFORCE = 1;
 /** Reserve that reinforcements leave for home defence. */
@@ -227,7 +234,7 @@ function capitulations(c: Campaign, lines: string[]): void {
     }
     n.capital = null;
     for (const a of c.armies) if (a.nation === n.id) a.nation = victor;
-    winner.reserve = Math.min(RESERVE_CAP, winner.reserve + n.reserve);
+    winner.reserve = Math.min(reserveCap(c, victor), winner.reserve + n.reserve);
     n.reserve = 0;
     lines.push(`${n.name} capitulated to ${winner.name}${held.length ? `, giving up ${held.map((p) => p.name).join(', ')}` : ''}.`);
   }
@@ -264,9 +271,10 @@ export function upkeep(c: Campaign, lines: string[]): void {
     for (const p of c.provinces) if (p.owner === n.id) industry += INDUSTRY[p.development] + (p.features.includes('oil') ? 1 : 0) + (p.features.includes('rail') ? 1 : 0);
     if (n.capital === null) industry /= 2;
     n.industry += industry;
-    while (n.industry >= INDUSTRY_PER_ARMY && n.reserve < RESERVE_CAP) {
+    const cap = reserveCap(c, n.id);
+    while (n.industry >= INDUSTRY_PER_ARMY && n.reserve < cap) {
       n.industry -= INDUSTRY_PER_ARMY;
-      n.reserve = Math.min(RESERVE_CAP, n.reserve + 1);
+      n.reserve = Math.min(cap, n.reserve + 1);
     }
     n.industry = r2(Math.min(n.industry, INDUSTRY_PER_ARMY));
     for (const a of c.armies.filter((x) => x.nation === n.id && x.supplied).sort(byId)) {
@@ -392,7 +400,7 @@ function absorb(c: Campaign, into: Army, from: Army): void {
   into.strength = r2(Math.min(MAX_ARMY, total));
   if (total > MAX_ARMY) {
     const n = nationOf(c, into.nation);
-    n.reserve = r2(Math.min(RESERVE_CAP, n.reserve + total - MAX_ARMY));
+    n.reserve = r2(Math.min(reserveCap(c, into.nation), n.reserve + total - MAX_ARMY));
   }
   disband(c, from);
 }

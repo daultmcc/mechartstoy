@@ -93,9 +93,17 @@ export interface CampaignSettings {
    * attacker has to go back for.
    */
   isolationLoss?: number;
+  /**
+   * Reserve a nation can hold for each province it holds, if that comes to
+   * more than RESERVE_CAP (unset or 0: RESERVE_CAP for everyone). With one
+   * cap for all, an empire's industry is wasted past the first few
+   * provinces and the big maps stall at seven to nine empires of about the
+   * same strength (campaign sims, PR 6).
+   */
+  reservePerProvince?: number;
 }
 
-export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5, provincesPerAttack: 6, captureLoss: 1, isolationLoss: 1 };
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5, provincesPerAttack: 6, captureLoss: 1, isolationLoss: 1, capitulate: 0.5, reservePerProvince: 1 };
 
 /** How many attacks a nation may launch this turn. */
 export function attacksFor(c: Campaign, nation: string): number {

@@ -98,6 +98,8 @@ export const LONG_COAST_SPEC: MapSpec = {
   ],
   nations: LONG_COAST_NATIONS,
   provinces: 170,
+  // Forty-two nations take longer to sort out than ten: median 48 turns to half the map with even doctrines (campaign sims, PR 6).
+  settings: { turnLimit: 100 },
   rail: [
     ['veil', 'raiders'],
     ['bastion', 'railhead'],

@@ -47,7 +47,8 @@ export const STRAIT: CampaignMap = {
     { id: 'larkmere', name: 'Larkmere', x: 72, y: 82, band: 'coast', features: ['tidal'], development: 2, nation: 'teal' },
   ],
   // Half of 12 provinces is only two taken from the others: too small a win with three nations (campaign sims, PR 4).
-  settings: { winShare: 2 / 3 },
+  // Nations of four don't capitulate: two provinces lost would hand the winner the map (median 13 turns, PR 6).
+  settings: { winShare: 2 / 3, capitulate: 0 },
   links: [
     // Inside each nation.
     ['vellmark', 'ardreach', 'land'],
