@@ -20,7 +20,8 @@ numbers to them.
                          or province battles; their calibration points are
                          saved as sims-results/calibration-<time>.json
   --data a,b             calibration points saved before (.json, or .b64 as
-                         printed by --b64), or campaigns played with
+                         printed by --b64, like those in calibration/), or
+                         campaigns played with
                          campaign.mjs --resolve real --json
   --b64                  also print the points gzipped as base64, to carry
                          them from another machine
