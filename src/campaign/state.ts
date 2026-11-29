@@ -79,9 +79,9 @@ export interface CampaignSettings {
   captureLoss?: number;
   /**
    * A nation down to this share of the provinces it started with gives up:
-   * what it has left goes to whoever holds its old capital, or if it still
-   * holds that, to whoever took the most of its land (unset or 0: nations
-   * fight to the last province). Without it the big maps stall: a beaten
+   * what land it has left goes to whoever holds its old capital, or if it
+   * still holds that, to whoever took the most of its land, and its armies
+   * and reserve are lost (unset or 0: nations fight to the last province). Without it the big maps stall: a beaten
    * nation's last few provinces each take a battle against a full garrison
    * and the reserve it has saved (campaign sims, PR 6).
    */
@@ -98,12 +98,23 @@ export interface CampaignSettings {
    * more than RESERVE_CAP (unset or 0: RESERVE_CAP for everyone). With one
    * cap for all, an empire's industry is wasted past the first few
    * provinces and the big maps stall at seven to nine empires of about the
-   * same strength (campaign sims, PR 6).
+   * same strength (campaign sims, PR 6). At 3 a province the cap is several
+   * turns of income, so biding time for a big attack pays.
    */
   reservePerProvince?: number;
+  /**
+   * Diminishing returns on industry: a nation's industry past INDUSTRY_BASE
+   * a turn counts as INDUSTRY_BASE x (industry / INDUSTRY_BASE)^this (unset
+   * or 1: a straight line). In a straight line every capture swings both
+   * nations' income by a quarter or so, and the early leader usually wins:
+   * at 0.85 the Strait's turn-15 leader wins about as often as chance
+   * (campaign sims, PR 6). Extra attacks per size and occupation penalties
+   * were tried and did not touch the snowball.
+   */
+  industryPower?: number;
 }
 
-export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5, provincesPerAttack: 6, captureLoss: 1, isolationLoss: 1, capitulate: 0.5, reservePerProvince: 1 };
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5, provincesPerAttack: 6, captureLoss: 1, isolationLoss: 1, capitulate: 0.25, reservePerProvince: 3, industryPower: 0.85 };
 
 /** How many attacks a nation may launch this turn. */
 export function attacksFor(c: Campaign, nation: string): number {

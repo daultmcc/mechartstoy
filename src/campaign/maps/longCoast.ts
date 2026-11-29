@@ -6,7 +6,7 @@ export const LONG_COAST: CampaignMap = {
   id: "longCoast",
   name: "The Long Coast",
   land: {"width":100,"height":70,"blobs":[{"kind":"blob","cx":50,"cy":34.5,"rx":48,"ry":28.5,"p":2.8,"seed":11,"amp":0.07},{"kind":"blob","cx":47,"cy":65,"rx":7,"ry":3,"p":2,"seed":5,"amp":0.15},{"kind":"blob","cx":70,"cy":65.5,"rx":5.5,"ry":2.6,"p":2,"seed":8,"amp":0.15}]},
-  settings: {"turnLimit":100},
+  settings: {"turnLimit":150},
   nations: [
     {"id":"armour","name":"Cobalt Accord","color":4880578,"doctrine":"armour","style":"balanced"},
     {"id":"raiders","name":"Crimson Brigade","color":10232896,"doctrine":"raiders","style":"aggressive"},

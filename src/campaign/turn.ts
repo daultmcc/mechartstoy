@@ -1,3 +1,4 @@
+import * as DM from '../core/dmath';
 import type { Rng } from '../core/rng';
 import { aftermath, Aftermath, BROKEN_ARMY } from './aftermath';
 import { checkOrders, MAX_ARMY, NationView, Order, techCost } from './orders';
@@ -47,6 +48,8 @@ export const INDUSTRY = [1, 2, 3, 3, 5];
 export const INDUSTRY_PER_ARMY = 6;
 /** Most a reserve can hold, in full armies. */
 export const RESERVE_CAP = 10;
+/** Industry a turn up to which every province counts in full (see industryPower). */
+export const INDUSTRY_BASE = 12;
 
 /** The most a nation can hold in reserve: RESERVE_CAP, or more for an empire with reservePerProvince set. */
 export function reserveCap(c: Campaign, nation: string): number {
@@ -233,8 +236,8 @@ function capitulations(c: Campaign, lines: string[]): void {
       p.capital = false;
     }
     n.capital = null;
-    for (const a of c.armies) if (a.nation === n.id) a.nation = victor;
-    winner.reserve = Math.min(reserveCap(c, victor), winner.reserve + n.reserve);
+    // Its armies disband and its reserve is lost: the victor gains the land, not a second army for free.
+    c.armies = c.armies.filter((a) => a.nation !== n.id);
     n.reserve = 0;
     lines.push(`${n.name} capitulated to ${winner.name}${held.length ? `, giving up ${held.map((p) => p.name).join(', ')}` : ''}.`);
   }
@@ -269,6 +272,8 @@ export function upkeep(c: Campaign, lines: string[]): void {
     if (n.out) continue;
     let industry = 0;
     for (const p of c.provinces) if (p.owner === n.id) industry += INDUSTRY[p.development] + (p.features.includes('oil') ? 1 : 0) + (p.features.includes('rail') ? 1 : 0);
+    const power = c.settings.industryPower ?? 1;
+    if (power !== 1 && industry > INDUSTRY_BASE) industry = INDUSTRY_BASE * DM.pow(industry / INDUSTRY_BASE, power);
     if (n.capital === null) industry /= 2;
     n.industry += industry;
     const cap = reserveCap(c, n.id);

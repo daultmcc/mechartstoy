@@ -4,7 +4,7 @@ import { checkOrders, Order } from '../src/campaign/orders';
 import { quickResolve } from '../src/campaign/quick';
 import type { BattleReport } from '../src/campaign/report';
 import { attacksFor, Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
-import { DecisionMaker, passive, playTurn, reach, RESERVE_CAP, reserveCap, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
+import { DecisionMaker, INDUSTRY_BASE, INDUSTRY_PER_ARMY, passive, playTurn, reach, RESERVE_CAP, reserveCap, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
 import { TECH_IDS } from '../src/game/techs';
 
 const army = (c: Campaign, nation: string, where: string) => c.armies.find((a) => a.nation === nation && a.province === where)!;
@@ -87,7 +87,8 @@ describe('orders', () => {
 
 describe('upkeep', () => {
   it('turns industry into reserve, reinforces supplied armies, cuts off the rest, fades heat and rebuilds', () => {
-    const c = newCampaign('strait', 'alpha');
+    // Industry in a straight line, to check the sums (industryPower has its own test).
+    const c = newCampaign('strait', 'alpha', { industryPower: 1 });
     // Every Cobalt province borders Vellmark, so cut an army off by giving Cobalt Dunmere, across Crimson.
     province(c, 'dunmere').owner = 'cobalt';
     const lost = raiseArmy(c, 'cobalt', 'dunmere', 3);
@@ -345,10 +346,13 @@ describe('pacing rules', () => {
     c.armies = c.armies.filter((a) => !['vellmark', 'ardreach'].includes(a.province));
     const next = playTurn(c, Object.fromEntries(c.nations.map((n) => [n.id, passive])), fixed('defender'));
     const cobalt = next.nations.find((n) => n.id === 'cobalt')!;
-    // Kestford and Morfen, half of what it began with, go to Crimson, which holds the old capital, along with the armies there.
+    // Kestford and Morfen, half of what it began with, go to Crimson, which holds the old capital; its armies there disband.
+    const crimsonArmies = c.armies.filter((a) => a.nation === 'crimson').length;
     expect(next.provinces.filter((p) => p.owner === 'cobalt')).toEqual([]);
     expect(province(next, 'kestford').owner).toBe('crimson');
     expect(next.armies.filter((a) => a.nation === 'cobalt')).toEqual([]);
+    expect(next.armies.filter((a) => a.nation === 'crimson')).toHaveLength(crimsonArmies);
+    expect(cobalt.reserve).toBe(0);
     expect(cobalt.out).toBe(true);
     expect(next.log.at(-1)!.lines.join(' ')).toMatch(/Cobalt Accord capitulated to Crimson Brigade, giving up Kestford, Morfen/);
     expect(checkCampaign(next)).toEqual([]);
@@ -371,5 +375,27 @@ describe('pacing rules', () => {
     upkeep(c, []);
     expect(cobalt.reserve).toBe(12);
     expect(reserveCap(newCampaign('strait', 'alpha', { reservePerProvince: 0 }), 'cobalt')).toBe(RESERVE_CAP);
+  });
+
+  it('bend industry past INDUSTRY_BASE with industryPower, leaving a small nation alone', () => {
+    const turnOf = (industryPower: number, provinces: string[]) => {
+      const c = newCampaign('strait', 'alpha', { industryPower, reservePerProvince: 10 });
+      for (const id of provinces) province(c, id).owner = 'cobalt';
+      c.armies = [];
+      const cobalt = c.nations.find((n) => n.id === 'cobalt')!;
+      cobalt.reserve = 0;
+      upkeep(c, []);
+      return cobalt.reserve * INDUSTRY_PER_ARMY + cobalt.industry;
+    };
+    const bent = (raw: number) => (raw <= INDUSTRY_BASE ? raw : INDUSTRY_BASE * Math.pow(raw / INDUSTRY_BASE, 0.85));
+    // A nation's own four provinces: Vellmark 5, Ardreach 3, Kestford 3 + rail 1, Morfen 2.
+    expect(turnOf(1, [])).toBeCloseTo(14, 1);
+    expect(turnOf(0.85, [])).toBeCloseTo(bent(14), 1);
+    // With Crimson's land too (Thalgate 5, Brincrag 3, Caelwold 3 + rail + oil, Dunmere 2): 29 in a straight line, about 25 bent.
+    const crimson = ['thalgate', 'brincrag', 'caelwold', 'dunmere'];
+    expect(turnOf(1, crimson)).toBeCloseTo(29, 1);
+    expect(turnOf(0.85, crimson)).toBeCloseTo(bent(29), 1);
+    // Past the base, each extra point of industry counts for less than one.
+    expect(bent(30) - bent(29)).toBeLessThan(0.9);
   });
 });

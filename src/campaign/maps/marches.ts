@@ -6,6 +6,7 @@ export const MARCHES: CampaignMap = {
   id: "marches",
   name: "The Marches",
   land: {"width":100,"height":70,"blobs":[{"kind":"blob","cx":51.3329697069712,"cy":34.91912696044892,"rx":44.31133452570066,"ry":29.376511150971055,"p":2.405244941264391,"seed":524,"amp":0.06850519926287234},{"kind":"hole","cx":52.69047593930736,"cy":40.389003809541464,"rx":8.585192315280437,"ry":6.411258046515286,"p":2,"seed":460,"amp":0.12},{"kind":"blob","cx":73.59531549271196,"cy":62.53691354114562,"rx":4.385700640035793,"ry":2.1252983304671944,"p":2,"seed":498,"amp":0.15}]},
+  settings: {"turnLimit":90},
   nations: [
     {"id":"tidewater","name":"Teal Concord","color":3120794,"doctrine":"tidewater","style":"balanced"},
     {"id":"raiders","name":"Crimson Brigade","color":10232896,"doctrine":"raiders","style":"raider"},

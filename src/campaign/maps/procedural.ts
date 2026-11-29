@@ -112,6 +112,8 @@ export function proceduralSpec(seed: string, opts: ProceduralOptions): MapSpec {
     provinces: opts.provinces,
     rail,
     rivers: Math.round(opts.provinces / 25),
+    // About 60 turns to win half of a 50-province map (campaign sims, PR 6): room to finish.
+    ...(opts.provinces > 30 ? { settings: { turnLimit: 90 } } : {}),
   };
 }
 
