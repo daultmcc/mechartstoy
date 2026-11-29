@@ -43,8 +43,8 @@ export interface ProvinceMemory {
   towns: { ruined: number; grudges: string[] }[];
   /** Features that a battle changed for good. */
   changed: { damBroken?: boolean };
-  /** Up to 3 named wrecks: whose they were and when they fell. */
-  landmarks: { name: string; turn: number }[];
+  /** Up to 3 named wrecks: whose they were, when they fell, and where along the front (-1 to 1). */
+  landmarks: { name: string; turn: number; along?: number }[];
 }
 
 export interface Province {

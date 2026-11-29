@@ -1,5 +1,6 @@
 import { generateBattle } from '../campaign/generator';
 import { rollProvince } from '../campaign/roll';
+import { BattleReport, recordBattle } from '../campaign/report';
 import type { StrengthReport } from '../game/pools';
 import { hashSeed } from '../core/rng';
 import { Game, SIM_HZ } from '../game/game';
@@ -157,6 +158,8 @@ export interface BattleResult {
   moments?: Moment[];
   /** Query string that replays this battle in the browser. */
   link: string;
+  /** For a generated (campaign) battle: what it leaves behind, in the campaign's terms (see campaign/report.ts). */
+  report?: BattleReport;
 }
 
 /** Seconds between army mix samples. */
@@ -316,6 +319,7 @@ export function runBattle(scenario: Scenario, battle: number, now: () => number 
   const settings = scenarioSettings(scenario, battle, overrides);
   const game = new Game(hashSeed(settings.seed), { settings });
   if (options.profile) game.world.profile = new Map();
+  const record = scenario.generate ? recordBattle(game) : null;
   const timeline: TimelinePoint[] = [];
   if (options.timeline) timeline.push(timelinePoint(game));
   let worstMs = 0;
@@ -421,6 +425,7 @@ export function runBattle(scenario: Scenario, battle: number, now: () => number 
     mix,
     moments,
     link: settingsToParams(settings).toString(),
+    ...(record ? { report: record() } : {}),
   };
 }
 

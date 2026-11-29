@@ -78,7 +78,7 @@ describe('sim code', () => {
     const banned = /\bMath\.(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|exp|expm1|log|log2|log10|log1p|pow|hypot|cbrt)\(|\*\*/;
     const offenders: string[] = [];
     // Every sim source file, as text (Vite reads them at test time).
-    const sources = import.meta.glob(['../src/game/**/*.ts', '../src/world/**/*.ts', '../src/core/**/*.ts', '../src/sim/**/*.ts', '!../src/core/dmath.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    const sources = import.meta.glob(['../src/game/**/*.ts', '../src/world/**/*.ts', '../src/core/**/*.ts', '../src/sim/**/*.ts', '../src/campaign/**/*.ts', '!../src/core/dmath.ts'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
     expect(Object.keys(sources).length).toBeGreaterThan(40);
     for (const [path, text] of Object.entries(sources)) {
       text.split('\n').forEach((line, i) => {
