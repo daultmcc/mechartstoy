@@ -1,6 +1,6 @@
 import type { Rng } from '../core/rng';
 import { aftermath, Aftermath, BROKEN_ARMY } from './aftermath';
-import { checkOrders, MAX_ARMY, NationView, Order, TECH_COST } from './orders';
+import { checkOrders, MAX_ARMY, NationView, Order, techCost } from './orders';
 import type { BattleRequest } from './province';
 import { quickResolve, winChance } from './quick';
 import { CAMPAIGN_MAPS } from './maps';
@@ -94,7 +94,7 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
   for (const { nation, order } of all) {
     if (order.type !== 'research') continue;
     const n = nationOf(c, nation);
-    n.research -= TECH_COST;
+    n.research -= techCost(n.techs.length);
     n.techs.push(order.tech);
     lines.push(`${n.name} researched ${order.tech}.`);
   }
@@ -202,13 +202,13 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
   return c;
 }
 
-/** Nations broken past the capitulate share give up to whoever holds their old capital (see CampaignSettings.capitulate). */
+/** Nations broken past the capitulate share give up (see CampaignSettings.capitulate). */
 function capitulations(c: Campaign, lines: string[]): void {
   const share = c.settings.capitulate ?? 0;
   if (!share) return;
   const start = CAMPAIGN_MAPS[c.map]?.provinces ?? [];
   for (const n of c.nations) {
-    if (n.out || (n.capital !== null && !c.settings.surrender)) continue;
+    if (n.out) continue;
     const began = start.filter((p) => p.nation === n.id);
     const held = c.provinces.filter((p) => p.owner === n.id);
     const oldCapital = began.find((p) => p.capital);
@@ -218,16 +218,7 @@ function capitulations(c: Campaign, lines: string[]): void {
       for (const q of began) if (province(c, q.id).owner !== n.id) took.set(province(c, q.id).owner, (took.get(province(c, q.id).owner) ?? 0) + 1);
       victor = [...took].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
     }
-    let gives = !!victor && victor !== n.id && began.length > 0 && held.length <= share * began.length;
-    // EXPERIMENT: a nation that has lost ground submits to a neighbour this many times its size and might.
-    const submit = c.settings.submit ?? 0;
-    if (!gives && submit && held.length < began.length) {
-      const might = (id: string) => c.armies.filter((a) => a.nation === id).reduce((t, a) => t + a.strength, 0) + nationOf(c, id).reserve;
-      const size = (id: string) => c.provinces.filter((p) => p.owner === id).length;
-      const next = [...new Set(held.flatMap((p) => neighbours(c, p.id).map((q) => province(c, q).owner)))].filter((o) => o !== n.id);
-      const big = next.filter((o) => size(o) >= submit * held.length && might(o) >= submit * might(n.id)).sort((a, b) => size(b) - size(a) || (a < b ? -1 : 1))[0];
-      if (big) [victor, gives] = [big, true];
-    }
+    const gives = !!victor && victor !== n.id && began.length > 0 && held.length <= share * began.length;
     if (!gives || !victor) continue;
     const winner = nationOf(c, victor);
     for (const p of held) {
@@ -273,12 +264,11 @@ export function upkeep(c: Campaign, lines: string[]): void {
     for (const p of c.provinces) if (p.owner === n.id) industry += INDUSTRY[p.development] + (p.features.includes('oil') ? 1 : 0) + (p.features.includes('rail') ? 1 : 0);
     if (n.capital === null) industry /= 2;
     n.industry += industry;
-    const per = c.settings.industryPerArmy ?? INDUSTRY_PER_ARMY;
-    while (n.industry >= per && n.reserve < RESERVE_CAP) {
-      n.industry -= per;
+    while (n.industry >= INDUSTRY_PER_ARMY && n.reserve < RESERVE_CAP) {
+      n.industry -= INDUSTRY_PER_ARMY;
       n.reserve = Math.min(RESERVE_CAP, n.reserve + 1);
     }
-    n.industry = r2(Math.min(n.industry, per));
+    n.industry = r2(Math.min(n.industry, INDUSTRY_PER_ARMY));
     for (const a of c.armies.filter((x) => x.nation === n.id && x.supplied).sort(byId)) {
       const add = Math.min(REINFORCE, MAX_ARMY - a.strength, n.reserve - RESERVE_FLOOR);
       if (add <= 0) continue;
@@ -286,7 +276,10 @@ export function upkeep(c: Campaign, lines: string[]): void {
       n.reserve = r2(n.reserve - add);
     }
   }
-  if (c.settings.siege) for (const p of c.provinces) if (p.development > 1 && !neighbours(c, p.id).some((q) => province(c, q).owner === p.owner)) p.development = (p.development - 1) as typeof p.development;
+  const isolation = c.settings.isolationLoss ?? 0;
+  if (isolation > 0)
+    for (const p of c.provinces)
+      if (p.development > 1 && !neighbours(c, p.id).some((q) => province(c, q).owner === p.owner)) p.development = Math.max(1, p.development - isolation) as typeof p.development;
   for (const p of c.provinces) {
     const m = p.memory;
     if (m.lastTurn >= 0 && c.turn > m.lastTurn + 1) m.heat = r2(m.heat * HEAT_KEPT);

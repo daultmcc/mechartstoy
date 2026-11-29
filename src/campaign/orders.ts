@@ -1,4 +1,4 @@
-import { isTech, TechId } from '../game/techs';
+import { isTech, TechId, TECHS } from '../game/techs';
 import { armiesIn, attacksFor, Campaign, linkBetween, MAX_ARMIES_PER_PROVINCE, nationOf, province, Stance, STANCES } from './state';
 
 /*
@@ -24,6 +24,11 @@ export type Order =
 
 /** Research points a tech costs. */
 export const TECH_COST = 3;
+/** Each tech costs more than the last: TECH_COST for the first, then TECH_STEP more for each one already held. */
+export const TECH_STEP = 2;
+export function techCost(held: number): number {
+  return TECH_COST + TECH_STEP * held;
+}
 /** Development a province needs before armies can be raised there. */
 export const RAISE_DEVELOPMENT = 2;
 /** Most an army can hold, in full armies. */
@@ -106,8 +111,10 @@ export function checkOrders(c: Campaign, nation: string, orders: Order[]): { kep
         case 'research': {
           if (!isTech(order.tech)) return 'no such tech';
           if (techs.has(order.tech)) return 'already researched';
-          if (research < TECH_COST) return 'not enough research';
-          research -= TECH_COST;
+          const needs = TECHS[order.tech].requires;
+          if (needs && !techs.has(needs)) return `needs ${TECHS[needs].name} first`;
+          if (research < techCost(techs.size)) return 'not enough research';
+          research -= techCost(techs.size);
           techs.add(order.tech);
           return null;
         }

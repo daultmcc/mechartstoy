@@ -3,7 +3,7 @@ import type { Rng } from '../src/core/rng';
 import { checkOrders, Order } from '../src/campaign/orders';
 import { quickResolve } from '../src/campaign/quick';
 import type { BattleReport } from '../src/campaign/report';
-import { Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
+import { attacksFor, Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
 import { DecisionMaker, passive, playTurn, reach, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
 import { TECH_IDS } from '../src/game/techs';
 
@@ -146,7 +146,8 @@ describe('a turn', () => {
   });
 
   it('takes a province when the attack wins: the attacker advances, the defender is broken, the reserve pays', () => {
-    const c = newCampaign('strait', 'alpha');
+    // The aftermath's own rule for what a captured province loses (see captureLoss).
+    const c = newCampaign('strait', 'alpha', { captureLoss: undefined });
     const crimson = army(c, 'crimson', 'caelwold');
     const next = playTurn(c, scripted({ crimson: [{ type: 'attack', army: crimson.id, to: 'kestford' }] }), fixed('attackers'));
     expect(province(next, 'kestford').owner).toBe('crimson');
@@ -300,3 +301,61 @@ describe('a campaign', () => {
 
 // Kept so the report type stays in step with what the fixed resolver returns.
 export type _R = BattleReport;
+
+describe('pacing rules', () => {
+  it('give a nation another attack a turn for every provincesPerAttack it holds', () => {
+    const c = newCampaign('strait', 'alpha', { provincesPerAttack: 3 });
+    expect(attacksFor(c, 'cobalt')).toBe(2); // 4 provinces
+    for (const id of ['caelwold', 'dunmere']) province(c, id).owner = 'cobalt';
+    expect(attacksFor(c, 'cobalt')).toBe(2);
+    province(c, 'brincrag').owner = 'cobalt';
+    expect(attacksFor(c, 'cobalt')).toBe(3);
+    expect(attacksFor(newCampaign('strait', 'alpha', { provincesPerAttack: 0 }), 'cobalt')).toBe(1);
+  });
+
+  it('take captureLoss development from a province that changes hands', () => {
+    const c = newCampaign('strait', 'alpha', { captureLoss: 1 });
+    const crimson = army(c, 'crimson', 'caelwold');
+    const next = playTurn(c, scripted({ crimson: [{ type: 'attack', army: crimson.id, to: 'kestford' }] }), fixed('attackers'));
+    expect(province(next, 'kestford').owner).toBe('crimson');
+    expect(province(next, 'kestford').development).toBe(1); // 2 less 1, however the base fell
+  });
+
+  it('wear down a besieged province, one with no neighbour of its own nation, to development 1', () => {
+    for (const isolationLoss of [1, 0]) {
+      const c = newCampaign('strait', 'alpha', { isolationLoss });
+      const d = province(c, 'dunmere');
+      d.owner = 'cobalt';
+      d.development = 3;
+      d.home = 3;
+      upkeep(c, []);
+      expect(d.development).toBe(isolationLoss ? 2 : 3);
+      upkeep(c, []);
+      upkeep(c, []);
+      expect(d.development).toBe(isolationLoss ? 1 : 3);
+      // Kestford has Cobalt neighbours: never besieged.
+      expect(province(c, 'kestford').development).toBe(2);
+    }
+  });
+
+  it('make a nation down to its capitulate share give up what it has left', () => {
+    const c = newCampaign('strait', 'alpha', { capitulate: 0.5 });
+    for (const id of ['vellmark', 'ardreach']) province(c, id).owner = 'crimson';
+    province(c, 'vellmark').capital = false;
+    c.armies = c.armies.filter((a) => !['vellmark', 'ardreach'].includes(a.province));
+    const next = playTurn(c, Object.fromEntries(c.nations.map((n) => [n.id, passive])), fixed('defender'));
+    const cobalt = next.nations.find((n) => n.id === 'cobalt')!;
+    // Kestford and Morfen, half of what it began with, go to Crimson, which holds the old capital, along with the armies there.
+    expect(next.provinces.filter((p) => p.owner === 'cobalt')).toEqual([]);
+    expect(province(next, 'kestford').owner).toBe('crimson');
+    expect(next.armies.filter((a) => a.nation === 'cobalt')).toEqual([]);
+    expect(cobalt.out).toBe(true);
+    expect(next.log.at(-1)!.lines.join(' ')).toMatch(/Cobalt Accord capitulated to Crimson Brigade, giving up Kestford, Morfen/);
+    expect(checkCampaign(next)).toEqual([]);
+    // Holding three of four, it fights on.
+    const d = newCampaign('strait', 'alpha', { capitulate: 0.5 });
+    province(d, 'ardreach').owner = 'crimson';
+    d.armies = d.armies.filter((a) => a.province !== 'ardreach');
+    expect(playTurn(d, Object.fromEntries(d.nations.map((n) => [n.id, passive])), fixed('defender')).provinces.filter((p) => p.owner === 'cobalt')).toHaveLength(3);
+  });
+});

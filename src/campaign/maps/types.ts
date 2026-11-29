@@ -1,6 +1,7 @@
 import type { DoctrineId } from '../../game/doctrines';
 import type { Style } from '../../game/commander/advice';
 import type { Development, ProvinceFeature, TerrainBand } from '../province';
+import type { CampaignSettings } from '../state';
 
 /*
  * A campaign map as authored: provinces with a place on the map, the links
@@ -61,5 +62,5 @@ export interface CampaignMap {
   /** The coastline, for maps drawn with one (generated maps); provinces are then the Voronoi cells of their middles, on land. */
   land?: { width: number; height: number; blobs: LandBlob[] };
   /** The map's own campaign settings, over the defaults (state.ts). */
-  settings?: { winShare?: number; turnLimit?: number; attacksPerTurn?: number; provincesPerAttack?: number };
+  settings?: Partial<Pick<CampaignSettings, 'winShare' | 'turnLimit' | 'attacksPerTurn' | 'provincesPerAttack' | 'captureLoss' | 'capitulate' | 'isolationLoss'>>;
 }
