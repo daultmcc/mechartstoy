@@ -1,0 +1,316 @@
+import { hashSeed, Rng } from '../core/rng';
+import type { MapEdge } from '../game/baseTiers';
+import { CAMPAIGN_MAPS } from './maps/strait';
+import type { CampaignMap, LinkKind } from './maps/types';
+import { BattleArmy, BattleRequest, Development, freshMemory, Nation, Province, PROVINCE_FEATURES, TERRAIN_BANDS } from './province';
+
+/*
+ * A campaign's whole state (campaign plan, PR 2): one plain JSON object, so
+ * a save is the state itself. Provinces are the battle generator's
+ * Province, so it needs no adapter. Every random choice draws from a stream
+ * named by the campaign seed and what it's for (see stream), so a campaign
+ * is fully described by its start and every turn's orders: the same seed
+ * and orders give the same campaign, battles included.
+ */
+
+export const CAMPAIGN_VERSION = 1;
+
+/** How an army reacts to an enemy coming near (the campaign doc's C38 stances). */
+export type Stance = 'hold' | 'screen' | 'advance' | 'evade';
+export const STANCES: Stance[] = ['hold', 'screen', 'advance', 'evade'];
+
+export interface CampaignProvince extends Province {
+  /** Where its middle lies on the map, 0 to 100 each way, y running south. */
+  x: number;
+  y: number;
+  /** The development it rebuilds towards after a battle: what it started the campaign with. */
+  home: Development;
+}
+
+export interface Link {
+  a: string;
+  b: string;
+  kind: LinkKind;
+}
+
+export interface NationState extends Nation {
+  /** Its capital province, or null while it has none (it names a new one after losing it). */
+  capital: string | null;
+  /** Strength at home, in full armies: what new armies are raised from, and what a province with no army defends with. */
+  reserve: number;
+  /** Industry stored towards the next army's worth. */
+  industry: number;
+  /** Research points not yet spent. */
+  research: number;
+  /** Out of the campaign: no provinces and no armies left. */
+  out: boolean;
+}
+
+export interface Army {
+  id: string;
+  nation: string;
+  province: string;
+  /** Strength in full armies. */
+  strength: number;
+  stance: Stance;
+  /** Whether it's in supply (traced each turn from its nation's capital). */
+  supplied: boolean;
+  /** The province it last moved from, where it falls back to after a beaten attack; null if it hasn't moved. */
+  cameFrom: string | null;
+}
+
+export interface CampaignSettings {
+  /** Attacks each nation may launch a turn. */
+  attacksPerTurn: number;
+  /** Turns before the campaign ends on the win condition's terms. */
+  turnLimit: number;
+  /** Share of all provinces that wins outright. */
+  winShare: number;
+}
+
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5 };
+
+/** What happened in a turn, kept for the turn report and for replaying it. */
+export interface TurnRecord {
+  turn: number;
+  lines: string[];
+}
+
+export interface Campaign {
+  version: number;
+  seed: string;
+  map: string;
+  /** The turn about to be played (the first is 1). */
+  turn: number;
+  settings: CampaignSettings;
+  provinces: CampaignProvince[];
+  links: Link[];
+  nations: NationState[];
+  armies: Army[];
+  /** The number the next army raised takes (army ids are a0, a1, ...). */
+  nextArmy: number;
+  log: TurnRecord[];
+  /** The winning nation, once there is one. */
+  winner: string | null;
+}
+
+/** The armies each nation starts with: one at its capital and one at its most exposed province. */
+const START_ARMIES = { capital: 4, border: 3 };
+/** Each nation's starting reserve, in full armies. */
+const START_RESERVE = 5;
+/** An army of this strength or more brings a full camp (see campFor in generator.ts). */
+export const FULL_CAMP_STRENGTH = 6;
+
+/** Start a campaign on a map. The seed sets every battlefield's look and every random choice after. */
+export function newCampaign(mapId: string, seed: string, settings: Partial<CampaignSettings> = {}): Campaign {
+  const map: CampaignMap | undefined = CAMPAIGN_MAPS[mapId];
+  if (!map) throw new Error(`Unknown campaign map ${mapId}`);
+  const provinces: CampaignProvince[] = map.provinces.map((p) => ({
+    id: p.id,
+    name: p.name,
+    seed: `${map.id}:${p.id}:${seed}`,
+    band: p.band,
+    features: [...p.features],
+    development: p.development,
+    owner: p.nation,
+    capital: !!p.capital,
+    memory: freshMemory(),
+    x: p.x,
+    y: p.y,
+    home: p.development,
+  }));
+  const links = map.links.map(([a, b, kind]) => ({ a, b, kind }));
+  const c: Campaign = {
+    version: CAMPAIGN_VERSION,
+    seed,
+    map: map.id,
+    turn: 1,
+    settings: { ...DEFAULT_CAMPAIGN_SETTINGS, ...settings },
+    provinces,
+    links,
+    nations: map.nations.map((n) => ({
+      ...n,
+      techs: [],
+      capital: map.provinces.find((p) => p.nation === n.id && p.capital)?.id ?? null,
+      reserve: START_RESERVE,
+      industry: 0,
+      research: 0,
+      out: false,
+    })),
+    armies: [],
+    nextArmy: 0,
+    log: [],
+    winner: null,
+  };
+  for (const n of c.nations) {
+    if (n.capital) raiseArmy(c, n.id, n.capital, START_ARMIES.capital);
+    // The border province with the most enemy neighbours (ties: the first on the map).
+    const border = c.provinces
+      .filter((p) => p.owner === n.id && !p.capital)
+      .map((p) => ({ p, enemies: neighbours(c, p.id).filter((q) => province(c, q).owner !== n.id).length }))
+      .sort((a, b) => b.enemies - a.enemies)[0];
+    if (border && border.enemies > 0) raiseArmy(c, n.id, border.p.id, START_ARMIES.border);
+  }
+  return c;
+}
+
+/** Put a new army in the field (its strength comes from wherever the caller says). */
+export function raiseArmy(c: Campaign, nation: string, at: string, strength: number): Army {
+  const army: Army = { id: `a${c.nextArmy++}`, nation, province: at, strength, stance: 'hold', supplied: true, cameFrom: null };
+  c.armies.push(army);
+  return army;
+}
+
+export function province(c: Campaign, id: string): CampaignProvince {
+  const p = c.provinces.find((q) => q.id === id);
+  if (!p) throw new Error(`Unknown province ${id}`);
+  return p;
+}
+
+export function nationOf(c: Campaign, id: string): NationState {
+  const n = c.nations.find((q) => q.id === id);
+  if (!n) throw new Error(`Unknown nation ${id}`);
+  return n;
+}
+
+/** The provinces next to one, in link order. */
+export function neighbours(c: Campaign, id: string): string[] {
+  const out: string[] = [];
+  for (const l of c.links) {
+    if (l.a === id && !out.includes(l.b)) out.push(l.b);
+    else if (l.b === id && !out.includes(l.a)) out.push(l.a);
+  }
+  return out;
+}
+
+/** How two provinces are joined, or null if they aren't neighbours. */
+export function linkBetween(c: Campaign, a: string, b: string): LinkKind | null {
+  return c.links.find((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))?.kind ?? null;
+}
+
+/** The armies in a province, in the order they were raised. */
+export function armiesIn(c: Campaign, id: string): Army[] {
+  return c.armies.filter((a) => a.province === id);
+}
+
+/**
+ * A random stream for one purpose, named by the campaign seed, the turn and
+ * what it's for (e.g. stream(c, 'orders', 'crimson')), so no stream's draws
+ * depend on how many another one made.
+ */
+export function stream(c: Campaign, ...purpose: (string | number)[]): Rng {
+  return new Rng(hashSeed(`campaign:${c.seed}:${c.turn}:${purpose.join(':')}`));
+}
+
+/** The edge of a province's battlefield that another province lies towards. */
+export function edgeToward(from: CampaignProvince, to: CampaignProvince): MapEdge {
+  const dx = from.x - to.x;
+  const dy = from.y - to.y;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'east' : 'west';
+  return dy >= 0 ? 'south' : 'north';
+}
+
+/** The share of its whole army an attacker commits, which sizes its camp: a full camp from FULL_CAMP_STRENGTH armies up. */
+export function commitment(strength: number): number {
+  return Math.round(Math.min(1, strength / FULL_CAMP_STRENGTH) * 100) / 100;
+}
+
+/**
+ * The battle request for an attack on a province: the attacking armies (each
+ * from the province it's attacking from), and the armies stationed there
+ * defending it, all together as one army; with none, the owner fights from
+ * its reserve.
+ */
+export function battleRequest(c: Campaign, target: string, attackers: { army: Army; from: string }[], meeting = false): BattleRequest {
+  const p = province(c, target);
+  const defenders = armiesIn(c, target).filter((a) => a.nation === p.owner);
+  const owner = nationOf(c, p.owner);
+  const toBattle = (army: Army, from: string | null): BattleArmy => ({
+    nation: army.nation,
+    strength: army.strength,
+    committed: commitment(army.strength),
+    from: from ? edgeToward(province(c, from), p) : null,
+    supplied: army.supplied,
+  });
+  const defender: BattleArmy | null = defenders.length
+    ? { ...toBattle(defenders[0], null), strength: Math.round(defenders.reduce((t, a) => t + a.strength, 0) * 100) / 100, supplied: defenders.every((a) => a.supplied) }
+    : null;
+  if (defender) defender.committed = commitment(defender.strength);
+  const involved = new Set([p.owner, ...attackers.map((a) => a.army.nation)]);
+  return {
+    province: toProvince(p),
+    nations: c.nations.filter((n) => involved.has(n.id)).map(toNation),
+    turn: c.turn,
+    attackers: attackers.map((a) => toBattle(a.army, a.from)),
+    defender,
+    reserve: owner.reserve,
+    ...(meeting ? { meeting: true } : {}),
+  };
+}
+
+/** The generator's view of a province (the campaign's extra fields left off). */
+function toProvince(p: CampaignProvince): Province {
+  return { id: p.id, name: p.name, seed: p.seed, band: p.band, features: [...p.features], development: p.development, owner: p.owner, capital: p.capital, memory: structuredClone(p.memory) };
+}
+
+function toNation(n: NationState): Nation {
+  return { id: n.id, name: n.name, color: n.color, doctrine: n.doctrine, style: n.style, techs: [...n.techs] };
+}
+
+/** A save: the state as JSON. */
+export function saveCampaign(c: Campaign): string {
+  return JSON.stringify(c);
+}
+
+/** Load a save, or throw if it isn't one this version can read or it breaks the campaign's rules. */
+export function loadCampaign(text: string): Campaign {
+  const c = JSON.parse(text) as Campaign;
+  if (!c || typeof c !== 'object' || c.version !== CAMPAIGN_VERSION) throw new Error('Not a campaign save this version can read');
+  const problems = checkCampaign(c);
+  if (problems.length) throw new Error(`Broken campaign save: ${problems.slice(0, 3).join('; ')}`);
+  return c;
+}
+
+/** A short fingerprint of the whole state: two campaigns with the same hash are the same campaign. */
+export function campaignHash(c: Campaign): string {
+  return hashSeed(saveCampaign(c)).toString(16).padStart(8, '0');
+}
+
+/** The rules a campaign's state must keep; an empty list if it keeps them all. */
+export function checkCampaign(c: Campaign): string[] {
+  const out: string[] = [];
+  const ids = new Set<string>();
+  const nations = new Set(c.nations.map((n) => n.id));
+  for (const p of c.provinces) {
+    if (ids.has(p.id)) out.push(`province ${p.id} twice`);
+    ids.add(p.id);
+    if (!nations.has(p.owner)) out.push(`province ${p.id} owned by unknown nation ${p.owner}`);
+    if (!TERRAIN_BANDS.includes(p.band)) out.push(`province ${p.id} has unknown band ${p.band}`);
+    if (p.features.some((f) => !PROVINCE_FEATURES.includes(f))) out.push(`province ${p.id} has an unknown feature`);
+    if (!(p.development >= 0 && p.development <= 4)) out.push(`province ${p.id} development ${p.development}`);
+    if (!(p.memory.heat >= 0 && p.memory.heat <= 1)) out.push(`province ${p.id} heat ${p.memory.heat}`);
+  }
+  for (const l of c.links) if (!ids.has(l.a) || !ids.has(l.b) || l.a === l.b) out.push(`bad link ${l.a}-${l.b}`);
+  const armyIds = new Set<string>();
+  const perProvince = new Map<string, number>();
+  for (const a of c.armies) {
+    if (armyIds.has(a.id)) out.push(`army ${a.id} twice`);
+    armyIds.add(a.id);
+    if (!ids.has(a.province)) out.push(`army ${a.id} in unknown province ${a.province}`);
+    if (!nations.has(a.nation)) out.push(`army ${a.id} of unknown nation ${a.nation}`);
+    if (!(a.strength > 0)) out.push(`army ${a.id} strength ${a.strength}`);
+    if (!STANCES.includes(a.stance)) out.push(`army ${a.id} stance ${a.stance}`);
+    const key = `${a.nation}@${a.province}`;
+    perProvince.set(key, (perProvince.get(key) ?? 0) + 1);
+  }
+  for (const [key, n] of perProvince) if (n > MAX_ARMIES_PER_PROVINCE) out.push(`${n} armies at ${key}`);
+  for (const n of c.nations) {
+    if (!(n.reserve >= 0)) out.push(`nation ${n.id} reserve ${n.reserve}`);
+    const cap = n.capital === null ? null : c.provinces.find((p) => p.id === n.capital);
+    if (n.capital !== null && (!cap || cap.owner !== n.id || !cap.capital)) out.push(`nation ${n.id}'s capital ${n.capital} isn't its own`);
+  }
+  return out;
+}
+
+/** Armies of one nation that may share a province (more must merge). */
+export const MAX_ARMIES_PER_PROVINCE = 2;
