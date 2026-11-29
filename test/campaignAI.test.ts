@@ -45,9 +45,9 @@ describe('the strategic AI', () => {
 
   it('takes a weakly held neighbour, and leaves a fortress it can only lose to', () => {
     const c = newCampaign('strait', 'alpha');
-    // Caelwold's border army is gone: Crimson's Caelwold is there for the taking from Kestford.
+    // Caelwold's border army is gone: Crimson's Caelwold is there for the taking from Kestford by a full army (about 60% against its base, as calibrated).
     c.armies = c.armies.filter((a) => !(a.nation === 'crimson' && a.province === 'caelwold'));
-    army(c, 'cobalt', 'kestford').strength = 6;
+    army(c, 'cobalt', 'kestford').strength = 8;
     expect(ordersFor(c, 'cobalt')).toContainEqual({ type: 'attack', army: army(c, 'cobalt', 'kestford').id, to: 'caelwold' });
     // Against a full Thalgate next door, with nothing else in reach, a small army holds.
     const d = newCampaign('strait', 'alpha');

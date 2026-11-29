@@ -1,5 +1,7 @@
+import * as D from '../core/dmath';
 import type { BattleRequest } from './province';
-import { QUICK, QuickParams, weigh, winChance } from './quick';
+import { hashSeed, Rng } from '../core/rng';
+import { QUICK, quickCosts, QuickParams, weigh, winChance } from './quick';
 import type { BattleReport } from './report';
 import { CampaignSession } from './session';
 
@@ -74,7 +76,7 @@ export function logLikelihood(points: CalibrationPoint[], params: QuickParams): 
   let ll = 0;
   for (const p of points) {
     const c = Math.min(0.995, Math.max(0.005, winChance(asRequest(p.req), params)));
-    ll += Math.log(attackersWon(p) ? c : 1 - c);
+    ll += D.log(attackersWon(p) ? c : 1 - c);
   }
   return ll;
 }
@@ -93,9 +95,18 @@ const KNOBS: Knob[] = [
   ...[0, 1, 2, 3, 4].map((d) => ({ name: `baseFactor[${d}]`, get: (p: QuickParams) => p.baseFactor[d], set: (p: QuickParams, v: number) => (p.baseFactor[d] = v), prior: 0.3 })),
   ...['lightCamp', 'camp'].map((k) => ({ name: `camp.${k}`, get: (p: QuickParams) => p.camp[k], set: (p: QuickParams, v: number) => (p.camp[k] = v), prior: 0.2 })),
   { name: 'cutOff', get: (p) => p.cutOff, set: (p, v) => (p.cutOff = v), prior: 0.15 },
+  { name: 'saturation', get: (p) => p.saturation, set: (p, v) => (p.saturation = v), prior: 1 },
+  { name: 'join', get: (p) => p.join, set: (p, v) => (p.join = v), prior: 0.5 },
 ];
 
-const STEPS = Array.from({ length: 41 }, (_, i) => Math.exp(((i - 20) / 20) * Math.log(2)));
+/** Where a fit starts: the numbers as they are, with a finite saturation (a fit can't scale infinity). */
+export function fitStart(p: QuickParams = QUICK): QuickParams {
+  const q = structuredClone(p);
+  if (!Number.isFinite(q.saturation)) q.saturation = 30;
+  return q;
+}
+
+const STEPS = Array.from({ length: 41 }, (_, i) => D.exp(((i - 20) / 20) * D.log(2)));
 
 /**
  * Fit quick-resolve's numbers to the battles: the most likely numbers given
@@ -103,9 +114,9 @@ const STEPS = Array.from({ length: 41 }, (_, i) => Math.exp(((i - 20) / 20) * Ma
  * hundred battles can't pin down eleven numbers alone). Coordinate ascent
  * over a grid of x0.5 to x2 per number.
  */
-export function fitQuick(points: CalibrationPoint[], start: QuickParams = QUICK, rounds = 6): { params: QuickParams; before: number; after: number; spread: Record<string, [number, number]> } {
+export function fitQuick(points: CalibrationPoint[], start: QuickParams = fitStart(), rounds = 8): { params: QuickParams; before: number; after: number; spread: Record<string, [number, number]> } {
   const p: QuickParams = structuredClone(start);
-  const prior = (q: QuickParams) => KNOBS.reduce((t, k) => t - 0.5 * (Math.log(k.get(q) / k.get(start)) / k.prior) ** 2, 0);
+  const prior = (q: QuickParams) => KNOBS.reduce((t, k) => t - 0.5 * sq(D.log(k.get(q) / k.get(start)) / k.prior), 0);
   const score = (q: QuickParams) => logLikelihood(points, q) + prior(q);
   for (let r = 0; r < rounds; r++) {
     for (const k of KNOBS) {
@@ -150,9 +161,9 @@ export function calibrationReport(points: CalibrationPoint[], params: QuickParam
   const pct = (x: number) => `${Math.round(100 * x)}%`;
   const won = points.filter(attackersWon).length;
   const expected = points.reduce((t, p) => t + winChance(asRequest(p.req), params), 0);
-  const brier = points.reduce((t, p) => t + (winChance(asRequest(p.req), params) - (attackersWon(p) ? 1 : 0)) ** 2, 0) / Math.max(1, n);
+  const brier = points.reduce((t, p) => t + sq(winChance(asRequest(p.req), params) - (attackersWon(p) ? 1 : 0)), 0) / Math.max(1, n);
   lines.push(`${n} battles; attackers won ${won} (${pct(won / Math.max(1, n))}), quick-resolve expected ${expected.toFixed(1)} (${pct(expected / Math.max(1, n))})`);
-  lines.push(`log-likelihood ${logLikelihood(points, params).toFixed(1)} (a coin flip scores ${(n * Math.log(0.5)).toFixed(1)}), Brier ${brier.toFixed(3)} (a coin flip 0.250)`);
+  lines.push(`log-likelihood ${logLikelihood(points, params).toFixed(1)} (a coin flip scores ${(n * D.log(0.5)).toFixed(1)}), Brier ${brier.toFixed(3)} (a coin flip 0.250)`);
   lines.push('');
   const table = (title: string, groups: [string, CalibrationPoint[]][]) => {
     lines.push(title);
@@ -197,25 +208,21 @@ export function calibrationReport(points: CalibrationPoint[], params: QuickParam
     }),
   );
 
-  // Costs: what each side spent and kept, against what quick-resolve hands back.
-  lines.push('Costs, in full armies (real battles; quick-resolve\'s rule in brackets)');
+  // Costs: what each side spent and kept, against what quick-resolve hands back for the same battle with the same winner.
+  lines.push('Costs, in full armies: real battles, and quick-resolve on the same battles with the same winner in brackets');
   const mean = (xs: number[]) => (xs.length ? xs.reduce((t, x) => t + x, 0) / xs.length : NaN);
   const f2 = (x: number) => (Number.isFinite(x) ? x.toFixed(2) : '-');
+  const rng = new Rng(hashSeed('calibration costs'));
   const rows = points.map((p) => {
     const req = asRequest(p.req);
     const w = weigh(req, params);
-    const defPool = p.req.defender?.strength ?? p.req.reserve;
-    const attPool = p.req.attackers.reduce((t, a) => t + a.strength, 0);
-    const att = p.sides.slice(1);
+    const q = quickCosts(req, attackersWon(p), rng);
+    const sum = (xs: { spent: number; kept: number }[], k: 'spent' | 'kept') => xs.reduce((t, x) => t + x[k], 0);
     return {
       p,
-      ratio: attackersWon(p) ? w.D / w.A : w.A / w.D,
-      loserPool: attackersWon(p) ? defPool : attPool,
-      loserSpent: attackersWon(p) ? p.sides[0].spent : att.reduce((t, s) => t + s.spent, 0),
-      winnerSpent: attackersWon(p) ? att.reduce((t, s) => t + s.spent, 0) : p.sides[0].spent,
-      winnerKept: attackersWon(p) ? att.reduce((t, s) => t + s.kept, 0) : p.sides[0].kept,
-      loserKept: attackersWon(p) ? p.sides[0].kept : att.reduce((t, s) => t + s.kept, 0),
-      withdrew: !attackersWon(p) && att.some((s) => s.withdrew),
+      pool: p.req.attackers.reduce((t, a) => t + a.strength, 0),
+      real: { attSpent: sum(p.sides.slice(1), 'spent'), attKept: sum(p.sides.slice(1), 'kept'), defSpent: p.sides[0].spent, defKept: p.sides[0].kept, withdrew: p.sides.slice(1).some((s) => s.withdrew) },
+      quick: { attSpent: sum(q.attackers, 'spent'), attKept: sum(q.attackers, 'kept'), defSpent: q.defender.spent, defKept: q.defender.kept, withdrew: q.withdrew },
       close: Math.min(w.A, w.D) / Math.max(w.A, w.D),
     };
   });
@@ -224,22 +231,17 @@ export function calibrationReport(points: CalibrationPoint[], params: QuickParam
     ['defender held', rows.filter((r) => !attackersWon(r.p))],
   ] as const) {
     if (!g.length) continue;
-    lines.push(`  ${label} (${g.length}):`);
-    lines.push(`    loser spent ${f2(mean(g.map((r) => r.loserSpent / Math.max(0.5, r.loserPool))))} of what it had [0.75-1.05 of what it brought]`);
-    lines.push(`    winner spent ${f2(mean(g.map((r) => r.winnerSpent / Math.max(0.1, r.loserSpent))))} x the loser's spend [0.7-1.1 x weaker/stronger, here ${f2(mean(g.map((r) => r.ratio)))}]`);
-    lines.push(`    winner kept ${f2(mean(g.map((r) => r.winnerKept / Math.max(0.1, r.winnerSpent))))} of its spend [0.15-0.35]; loser kept ${f2(mean(g.map((r) => r.loserKept / Math.max(0.1, r.loserSpent))))}`);
-    if (label === 'defender held') lines.push(`    beaten attackers withdrew in ${pct(g.filter((r) => r.withdrew).length / g.length)} [50%]`);
-  }
-  // Does the winner's cost follow the odds? Fit winnerSpent / loserSpent = c * ratio^g by least squares on logs.
-  const xs = rows.filter((r) => r.winnerSpent > 0.05 && r.loserSpent > 0.05).map((r) => [Math.log(r.ratio), Math.log(r.winnerSpent / r.loserSpent)]);
-  if (xs.length > 5) {
-    const mx = mean(xs.map((x) => x[0]));
-    const my = mean(xs.map((x) => x[1]));
-    const g = xs.reduce((t, x) => t + (x[0] - mx) * (x[1] - my), 0) / Math.max(1e-9, xs.reduce((t, x) => t + (x[0] - mx) ** 2, 0));
-    lines.push(`  winner's cost against the odds: winner spent = ${f2(Math.exp(my - g * mx))} x loser spent x (weaker/stronger)^${f2(g)} [0.9 x ^1]`);
+    const both = (f: (x: (typeof g)[number]['real']) => number) => `${f2(mean(g.map((r) => f(r.real))))} [${f2(mean(g.map((r) => f(r.quick))))}]`;
+    lines.push(`  ${label} (${g.length}), attackers bringing ${f2(mean(g.map((r) => r.pool)))} on average:`);
+    lines.push(`    attackers spent ${both((x) => x.attSpent)}, kept ${both((x) => x.attKept)}; defender spent ${both((x) => x.defSpent)}, kept ${both((x) => x.defKept)}`);
+    if (label === 'defender held') lines.push(`    beaten attackers withdrew in ${pct(g.filter((r) => r.real.withdrew).length / g.length)} [${pct(g.filter((r) => r.quick.withdrew).length / g.length)}]`);
   }
   const mins = rows.map((r) => r.p.minutes);
   lines.push(`  minutes: median ${f2([...mins].sort((a, b) => a - b)[Math.floor(mins.length / 2)] ?? NaN)}; close fights (within 1.5x) ${f2(mean(rows.filter((r) => r.close > 0.67).map((r) => r.p.minutes)))}, lopsided ${f2(mean(rows.filter((r) => r.close <= 0.67).map((r) => r.p.minutes)))}`);
   lines.push(`  how they ended: ${[...by((p) => p.how ?? 'undecided')].map(([k, g]) => `${k} ${g.length}`).join(', ')}`);
   return lines.join('\n');
+}
+
+function sq(x: number): number {
+  return x * x;
 }
