@@ -34,6 +34,22 @@ export interface MapNation {
   color: number;
   doctrine: DoctrineId;
   style: Style;
+  /** The doctrine it really has, if that isn't in the game yet: it fights as `doctrine` meanwhile (a stand-in). */
+  standIn?: string;
+}
+
+/** A smooth blob of land (or, as a hole, of sea), as the continent page drew them; see maps/generate.ts. */
+export interface LandBlob {
+  kind: 'blob' | 'hole';
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  /** Superellipse power: 2 an ellipse, higher squarer. */
+  p: number;
+  seed: number;
+  /** How wavy its edge is. */
+  amp: number;
 }
 
 export interface CampaignMap {
@@ -42,6 +58,8 @@ export interface CampaignMap {
   provinces: MapProvince[];
   links: [string, string, LinkKind][];
   nations: MapNation[];
+  /** The coastline, for maps drawn with one (generated maps); provinces are then the Voronoi cells of their middles, on land. */
+  land?: { width: number; height: number; blobs: LandBlob[] };
   /** The map's own campaign settings, over the defaults (state.ts). */
   settings?: { winShare?: number; turnLimit?: number; attacksPerTurn?: number };
 }

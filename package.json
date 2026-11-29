@@ -12,6 +12,7 @@
     "sims": "node scripts/sims.mjs",
     "campaign": "node scripts/campaign.mjs",
     "calibrate": "node scripts/calibrate.mjs",
+    "genmap": "node scripts/genmap.mjs",
     "map": "node scripts/map.mjs",
     "bench": "node scripts/bench.mjs",
     "fps": "node scripts/fps.mjs",

@@ -75,5 +75,3 @@ export const STRAIT: CampaignMap = {
   ],
 };
 
-/** Every campaign map, by id. */
-export const CAMPAIGN_MAPS: Record<string, CampaignMap> = { strait: STRAIT };

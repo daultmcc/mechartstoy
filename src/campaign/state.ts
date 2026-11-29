@@ -1,6 +1,6 @@
 import { hashSeed, Rng } from '../core/rng';
 import type { MapEdge } from '../game/baseTiers';
-import { CAMPAIGN_MAPS } from './maps/strait';
+import { CAMPAIGN_MAPS } from './maps';
 import type { CampaignMap, LinkKind } from './maps/types';
 import { BattleArmy, BattleRequest, Development, freshMemory, Nation, Province, PROVINCE_FEATURES, TERRAIN_BANDS } from './province';
 

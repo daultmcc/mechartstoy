@@ -3,7 +3,7 @@ import { aftermath, Aftermath, BROKEN_ARMY } from './aftermath';
 import { checkOrders, MAX_ARMY, NationView, Order, TECH_COST } from './orders';
 import type { BattleRequest } from './province';
 import { quickResolve, winChance } from './quick';
-import { CAMPAIGN_MAPS } from './maps/strait';
+import { CAMPAIGN_MAPS } from './maps';
 import type { BattleReport } from './report';
 import { Army, armiesIn, battleRequest, Campaign, TurnRecord, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, raiseArmy, stream } from './state';
 
