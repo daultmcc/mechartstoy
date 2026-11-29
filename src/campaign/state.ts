@@ -44,6 +44,8 @@ export interface NationState extends Nation {
   research: number;
   /** Out of the campaign: no provinces and no armies left. */
   out: boolean;
+  /** The turn its capital fell, while it's still without one or recovering (industry is halved), else null. */
+  capitalFell: number | null;
 }
 
 export interface Army {
@@ -136,6 +138,7 @@ export function newCampaign(mapId: string, seed: string, settings: Partial<Campa
       industry: 0,
       research: 0,
       out: false,
+      capitalFell: null,
     })),
     armies: [],
     nextArmy: 0,
@@ -217,13 +220,13 @@ export function commitment(strength: number): number {
 
 /**
  * The battle request for an attack on a province: the attacking armies (each
- * from the province it's attacking from), and the armies stationed there
- * defending it, all together as one army; with none, the owner fights from
- * its reserve.
+ * from the province it's attacking from), and the armies defending it (by
+ * default every army of the owner's stationed there), all together as one
+ * army; with none, the owner fights from its reserve.
  */
-export function battleRequest(c: Campaign, target: string, attackers: { army: Army; from: string }[], meeting = false): BattleRequest {
+export function battleRequest(c: Campaign, target: string, attackers: { army: Army; from: string }[], meeting = false, defenders?: Army[]): BattleRequest {
   const p = province(c, target);
-  const defenders = armiesIn(c, target).filter((a) => a.nation === p.owner);
+  defenders ??= armiesIn(c, target).filter((a) => a.nation === p.owner);
   const owner = nationOf(c, p.owner);
   const toBattle = (army: Army, from: string | null): BattleArmy => ({
     nation: army.nation,
