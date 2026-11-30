@@ -424,7 +424,8 @@ export function aiSystem(ctx: SimContext): System {
             continue;
           }
           const home = ctx.field.baseSites[faction];
-          const defend = orders.rally ? null : ctx.sides.defencePoint(faction);
+          // Enemies at the base, or (see commander/watch.ts) an enemy push on its way in that the whole army steps out to meet.
+          const defend = orders.rally ? null : (ctx.sides.defencePoint(faction) ?? (orders.stance === 'auto' ? ctx.commander.watch.meetPoint(faction) : null));
           // King of the hill: a team holding the hill keeps its army round it between attacks.
           const hill = naval || orders.rally || defend ? null : hillOf(ctx);
           if (hill && ctx.sides.allied(hill.owner, faction)) {

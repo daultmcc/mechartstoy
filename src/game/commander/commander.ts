@@ -218,6 +218,8 @@ export class Commander {
         const via = fl.stage === 'flank' ? { viaX: fl.viaX, viaZ: fl.viaZ } : {};
         side.goals.push({ kind, x: fl.stage === 'reserve' ? fl.x : fl.strikeX, z: fl.stage === 'reserve' ? fl.z : fl.strikeZ, target: fl.target, score: fl.launch > 0 ? fl.strength / fl.launch : 1, from: { fromX: fl.fromX, fromZ: fl.fromZ, squads: fl.squads.length, raid: fl.raid, ...via } });
       }
+      const meet = this.watch.meetPoint(f);
+      if (meet) side.goals.push({ kind: 'defend', x: meet.x, z: meet.z, target: null, score: 1 });
       for (const j of this.watch.jobs) {
         if (j.side !== f) continue;
         side.goals.push({ kind: j.kind, x: j.x, z: j.z, target: null, score: j.launch > 0 ? j.strength / j.launch : 1, from: { fromX: j.fromX, fromZ: j.fromZ, squads: j.squads.length } });
