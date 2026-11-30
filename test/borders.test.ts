@@ -52,6 +52,19 @@ describe('campaign borders', () => {
     }
   });
 
+  it('fit the country: no shore or lakes in mountains or desert, and only high ground into a pass', () => {
+    for (const id of ['marches', 'longCoast'] as const) {
+      const m = CAMPAIGN_MAPS[id];
+      const prov = new Map(m.provinces.map((p) => [p.id, p]));
+      for (const [a, b, , border] of m.links) {
+        if (!border || border === 'strait' || border === 'river') continue;
+        const ends = [prov.get(a)!, prov.get(b)!];
+        if (ends.some((p) => p.band === 'highland' || p.band === 'desert')) expect(BORDERS[border].ground, `${a}-${b}`).not.toBe('wet');
+        if (ends.some((p) => p.features.includes('pass'))) expect(['ridge', 'hills', 'canyon'], `${a}-${b}`).toContain(border);
+      }
+    }
+  });
+
   it('are the same every time for the same map and seed', () => {
     const map = CAMPAIGN_MAPS.marches;
     const plain = { ...map, links: map.links.map(([a, b, kind]) => [a, b, kind] as [string, string, typeof kind]) };
