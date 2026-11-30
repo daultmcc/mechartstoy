@@ -90,7 +90,10 @@ export function proceduralSpec(seed: string, opts: ProceduralOptions): MapSpec {
   for (const d of doctrines.filter((d) => HOME_BAND[d] === 'frost')) take(d, (s) => s[0]);
   for (const d of doctrines.filter((d) => HOME_BAND[d] === 'coast')) take(d, coastDist);
   for (const d of doctrines.filter((d) => HOME_BAND[d] === 'desert')) take(d, (s) => -s[0]);
-  for (const d of doctrines.filter((d) => !['frost', 'coast', 'desert'].includes(HOME_BAND[d]))) take(d, () => rng.next());
+  // The rest anywhere: a draw per seat, made before sorting (a random comparator calls the stream as often as
+  // the engine's sort compares, which differs between Node versions, so the map came out different on Windows).
+  const lots = new Map(order.map((i) => [i, rng.next()]));
+  for (const d of doctrines.filter((d) => !['frost', 'coast', 'desert'].includes(HOME_BAND[d]))) take(d, (s) => lots.get(seats.indexOf(s))!);
   const nations: NationSpec[] = [...placed].map(([i, d]) => {
     const f = FACTIONS[DOCTRINE_IDS.indexOf(d)];
     return { id: d, name: f.name, color: f.primary, doctrine: d, style: STYLE_IDS[rng.int(0, STYLE_IDS.length - 1)], band: HOME_BAND[d], x: seats[i][0], y: seats[i][1] };
