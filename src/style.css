@@ -399,7 +399,18 @@ body {
 }
 
 #setup header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
   padding: 16px 18px 8px;
+}
+
+/* Battle or campaign, top right of either screen. */
+#setup .seg.modes,
+#campaign .seg.modes {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 #setup h1 {
@@ -1677,4 +1688,391 @@ body.photo #hillbar { display: none; }
 }
 #arena .tally {
   opacity: 0.75;
+}
+
+/* Campaign screen (ui/campaignScreen.ts): its own menu, like the setup card but wide enough for the map. */
+#campaign {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(18, 24, 32, 0.35);
+  color: #e6edf3;
+  font-size: 12px;
+  z-index: 10;
+}
+
+#campaign[hidden] {
+  display: none;
+}
+
+#campaign .card {
+  display: flex;
+  flex-direction: column;
+  width: 1080px;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
+  background: rgba(16, 20, 28, 0.9);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+#campaign header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 8px;
+}
+
+#campaign h1 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+}
+
+#campaign header p {
+  margin: 4px 0 0;
+  color: #8b98a8;
+}
+
+#campaign .body {
+  padding: 0 18px 16px;
+  overflow-y: auto;
+}
+
+#campaign h2 {
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8b98a8;
+}
+
+#campaign button,
+#campaign select,
+#campaign input[type='text'] {
+  font: inherit;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  padding: 5px 9px;
+}
+
+#campaign select option {
+  background: #1a1f28;
+}
+
+#campaign button {
+  cursor: pointer;
+}
+
+#campaign button:hover:not(:disabled):not(.primary):not(.on) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+#campaign button.primary:hover:not(:disabled) {
+  background: #f1df95;
+}
+
+#campaign button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#campaign button.on,
+#campaign button.primary {
+  background: #e8d27a;
+  border-color: #e8d27a;
+  color: #1a1d24;
+  font-weight: 600;
+}
+
+#campaign .seg {
+  display: flex;
+  gap: 4px;
+}
+
+#campaign .hint {
+  color: #8b98a8;
+  margin: 6px 0;
+}
+
+#campaign .start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 420px;
+  padding: 8px 0;
+}
+
+#campaign .start .row {
+  display: grid;
+  grid-template-columns: 60px 1fr;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+#campaign .layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  align-items: start;
+}
+
+#campaign .map-col {
+  position: sticky;
+  top: 0;
+}
+
+#campaign .campaign-map {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  background: radial-gradient(ellipse at 50% 45%, #1f2a36, #121820 75%);
+}
+
+#campaign .side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+#campaign .status p {
+  margin: 2px 0;
+}
+
+#campaign .winner {
+  border-left: 3px solid;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.05);
+  font-weight: 600;
+}
+
+#campaign .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#campaign table.nations {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+#campaign table.nations th {
+  text-align: left;
+  font-weight: 600;
+  color: #8b98a8;
+  font-size: 10px;
+  padding: 2px 4px;
+}
+
+#campaign table.nations td {
+  padding: 3px 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
+}
+
+#campaign table.nations td:first-child {
+  white-space: normal;
+}
+
+#campaign table.nations small {
+  color: #8b98a8;
+}
+
+#campaign table.nations tr.out {
+  opacity: 0.45;
+}
+
+#campaign .swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+#campaign .report ul {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+
+#campaign .report li {
+  margin: 3px 0;
+}
+
+#campaign ul.battles {
+  list-style: none;
+  padding-left: 0;
+}
+
+#campaign ul.battles li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+#campaign ul.battles li span {
+  cursor: pointer;
+}
+
+#campaign ul.battles li.picked {
+  background: rgba(232, 210, 122, 0.16);
+}
+
+#campaign ul.battles button {
+  flex-shrink: 0;
+}
+
+/* The map itself. */
+.campaign-map .link {
+  stroke-linecap: round;
+}
+
+.campaign-map .link.land {
+  stroke: #6b7684;
+  stroke-width: 0.7;
+}
+
+.campaign-map .link.rail {
+  stroke: #b9a888;
+  stroke-width: 0.8;
+  stroke-dasharray: 1.4 0.9;
+}
+
+.campaign-map .link.river {
+  stroke: #4f8fc4;
+  stroke-width: 1;
+}
+
+.campaign-map .link.sea {
+  stroke: #4f8fc4;
+  stroke-width: 0.7;
+  stroke-dasharray: 0.2 1.4;
+}
+
+.campaign-map .province circle:first-child {
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 0.5;
+}
+
+.campaign-map .province circle.taken {
+  stroke: #e8d27a;
+  stroke-width: 0.9;
+}
+
+.campaign-map .picked-ring {
+  fill: none;
+  stroke: #e8d27a;
+  stroke-width: 0.6;
+  stroke-dasharray: 1 0.6;
+}
+
+.campaign-map text {
+  text-anchor: middle;
+  font-family: inherit;
+  pointer-events: none;
+}
+
+.campaign-map .name {
+  font-size: 2.4px;
+  fill: #e6edf3;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.7);
+  stroke-width: 0.5px;
+}
+
+.campaign-map .capital {
+  font-size: 4.6px;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.5);
+  stroke-width: 0.4px;
+}
+
+.campaign-map .pip {
+  fill: rgba(255, 255, 255, 0.18);
+}
+
+.campaign-map .pip.on {
+  fill: #e6edf3;
+}
+
+.campaign-map .battle circle {
+  fill: rgba(10, 14, 20, 0.85);
+  stroke-width: 0.35;
+}
+
+.campaign-map .battle line {
+  stroke-width: 0.5;
+  stroke-linecap: round;
+}
+
+.campaign-map .battle.taken circle,
+.campaign-map .battle.taken line {
+  stroke: #ff9a6b;
+}
+
+.campaign-map .battle.held circle,
+.campaign-map .battle.held line {
+  stroke: #e6edf3;
+}
+
+.campaign-map .army rect {
+  stroke: rgba(0, 0, 0, 0.7);
+  stroke-width: 0.3;
+}
+
+.campaign-map .army text {
+  font-size: 2.5px;
+  font-weight: 700;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.75);
+  stroke-width: 0.45px;
+}
+
+@media (max-width: 760px) {
+  #campaign {
+    padding: 0;
+  }
+
+  #campaign .card {
+    border-radius: 0;
+    height: 100%;
+  }
+
+  #campaign header {
+    flex-direction: column;
+    padding: 12px 16px 6px;
+  }
+
+  #campaign .body {
+    padding: 0 16px 16px;
+  }
+
+  #campaign .layout {
+    grid-template-columns: 1fr;
+  }
+
+  #campaign .map-col {
+    position: static;
+  }
 }

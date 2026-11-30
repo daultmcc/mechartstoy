@@ -45,6 +45,8 @@ export interface BattleReport {
   supersLost: { side: number; name: string; along: number }[];
   /** Whether the dam broke. */
   damBroken: boolean;
+  /** Quick-resolved, not played: it knows nothing of the map, so the province keeps its old forts. */
+  quick?: boolean;
 }
 
 /** Field fortifications the province remembers, by building. */

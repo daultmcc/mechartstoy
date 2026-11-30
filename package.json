@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "sims": "node scripts/sims.mjs",
+    "campaign": "node scripts/campaign.mjs",
+    "calibrate": "node scripts/calibrate.mjs",
     "map": "node scripts/map.mjs",
     "bench": "node scripts/bench.mjs",
     "fps": "node scripts/fps.mjs",
