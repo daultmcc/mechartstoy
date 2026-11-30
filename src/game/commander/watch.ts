@@ -57,6 +57,10 @@ const PICKET_OUT = 22;
 const PICKET_UNITS = 3;
 /** How far out from a base raiders get intercepted, and round an outpost, an engineer or a crawler. */
 const INTERCEPT_REACH = 30;
+/** ...and no further than this share of the way to the nearest enemy base (on a small map the middle is the front, not the approach). */
+const INTERCEPT_WAY = 0.4;
+/** Seconds (on a medium map) after an interception ends before the side sends another, so it doesn't flicker on and off. */
+const INTERCEPT_COOLDOWN = 12;
 const ASSET_REACH = 18;
 /** Enemies within this of the raider spotted count as one raid. */
 const RAID_RADIUS = 14;
@@ -97,6 +101,9 @@ export interface WatchJob {
   since: number;
   /** For an interception: the raider it's after. */
   raider: Entity | null;
+  /** Where its squads are, on average. */
+  fromX: number;
+  fromZ: number;
 }
 
 interface SquadInfo {
@@ -153,6 +160,8 @@ export class Watch {
   private nextId = 0;
   /** Per side, per approach (sector, and sector + SECTORS for water): the raids remembered there. */
   private raids: Raid[][] = [];
+  /** Per side, when it may next send an interception (see INTERCEPT_COOLDOWN). */
+  private interceptAt: number[] = [];
 
   /** The watch job a squad is on, if any. */
   forSquad(squad: number): WatchJob | undefined {
@@ -191,9 +200,11 @@ export class Watch {
         if (job.squads.length === 0) continue;
         if (job.kind === 'intercept') {
           const raider = job.raider !== null && world.isAlive(job.raider) && world.has(job.raider, Transform) ? job.raider : null;
-          if (!raider || job.strength < job.launch * SPENT || time - job.since > INTERCEPT_TIMEOUT * scale) continue;
-          const rt = world.req(raider, Transform);
-          if (!this.threatening(world, ctx, side, rt.x, rt.z)) continue;
+          const rt = raider !== null ? world.req(raider, Transform) : null;
+          if (!rt || job.strength < job.launch * SPENT || time - job.since > INTERCEPT_TIMEOUT * scale || !this.threatening(world, ctx, side, rt.x, rt.z)) {
+            this.interceptAt[side] = time + INTERCEPT_COOLDOWN * scale;
+            continue;
+          }
           const spot = job.water ? shoreToward(ctx, rt.x, rt.z, job.x, job.z) : { x: rt.x, z: rt.z };
           job.x = spot.x;
           job.z = spot.z;
@@ -208,6 +219,23 @@ export class Watch {
       let budget = army * WATCH_SHARE - kept.filter((j) => j.side === side).reduce((sum, j) => sum + j.strength, 0);
       budget -= this.intercept(world, ctx, side, army, budget, free, kept, time);
       this.post(ctx, side, budget, free, kept, time);
+    }
+    // Where each job's squads are, for the map.
+    for (const j of kept) {
+      let x = 0;
+      let z = 0;
+      let units = 0;
+      for (const q of j.squads) {
+        const s = squads.get(q);
+        if (!s) continue;
+        x += s.x * s.units;
+        z += s.z * s.units;
+        units += s.units;
+      }
+      if (units > 0) {
+        j.fromX = x / units;
+        j.fromZ = z / units;
+      }
     }
     this.jobs = kept;
     this.bySquad.clear();
@@ -235,7 +263,8 @@ export class Watch {
   /** Whether enemies at a point threaten something of a side's: its base, an outpost it holds, an engineer at work or a crawler. */
   private threatening(world: World, ctx: SimContext, side: number, x: number, z: number): boolean {
     const base = ctx.field.baseSites[side];
-    if (D.hypot(x - base.x, z - base.z) < base.radius + INTERCEPT_REACH) return true;
+    const d = D.hypot(x - base.x, z - base.z);
+    if (d < base.radius + INTERCEPT_REACH && d < this.wayOut(ctx, side)) return true;
     for (const o of ctx.outposts) if (ctx.sides.allied(o.owner, side) && D.hypot(x - o.x, z - o.z) < ASSET_REACH) return true;
     let near = false;
     ctx.grid.forEachNear(x, z, ASSET_REACH, (e: Entity) => {
@@ -244,6 +273,17 @@ export class Watch {
       if (def && (def.deploys || (def.builds && ctx.commander.engineers.jobFor(e)))) near = true;
     });
     return near;
+  }
+
+  /** How far out from a side's base its own approaches go: INTERCEPT_WAY of the way to the nearest enemy base. */
+  private wayOut(ctx: SimContext, side: number): number {
+    const base = ctx.field.baseSites[side];
+    let gap = Infinity;
+    for (const g of ctx.sides.enemiesOf(side)) {
+      const other = ctx.field.baseSites[g];
+      if (other && !ctx.sides.eliminated[g]) gap = Math.min(gap, D.hypot(other.x - base.x, other.z - base.z));
+    }
+    return Math.max(base.radius + 6, gap * INTERCEPT_WAY);
   }
 
   /** Whether anything of a side's can see a point (a unit's or a building's sight). */
@@ -265,7 +305,7 @@ export class Watch {
    */
   private intercept(world: World, ctx: SimContext, side: number, army: number, budget: number, free: [number, SquadInfo][], jobs: WatchJob[], time: number): number {
     const running = jobs.filter((j) => j.side === side && j.kind === 'intercept');
-    if (running.length >= INTERCEPTS_MOST) return 0;
+    if (running.length >= INTERCEPTS_MOST || time < (this.interceptAt[side] ?? 0)) return 0;
     const chased = new Set(running.map((j) => j.raider));
     // The raiders: enemy land units and boats threatening something of ours, that we can see.
     let best: { raider: Entity; x: number; z: number; strength: number; water: boolean } | null = null;
@@ -316,7 +356,7 @@ export class Watch {
     for (const g of guards) jobs.splice(jobs.indexOf(g), 1);
     const pickedSet = new Set(picked);
     for (let k = free.length - 1; k >= 0; k--) if (pickedSet.has(free[k][0])) free.splice(k, 1);
-    jobs.push({ id: this.nextId++, side, kind: 'intercept', x: spot.x, z: spot.z, faceX: raid.x, faceZ: raid.z, sector: sectorOf(base, raid.x, raid.z), water: raid.water, squads: picked, launch: strength, strength, since: time, raider: raid.raider });
+    jobs.push({ id: this.nextId++, side, kind: 'intercept', x: spot.x, z: spot.z, faceX: raid.x, faceZ: raid.z, sector: sectorOf(base, raid.x, raid.z), water: raid.water, squads: picked, launch: strength, strength, since: time, raider: raid.raider, fromX: spot.x, fromZ: spot.z });
     ctx.events.emit('intercept', { faction: side, x: raid.x, z: raid.z, water: raid.water });
     return spent;
   }
@@ -364,7 +404,7 @@ export class Watch {
             budget -= strength;
             const set = new Set(picked);
             for (let k = free.length - 1; k >= 0; k--) if (set.has(free[k][0])) free.splice(k, 1);
-            jobs.push({ id: this.nextId++, side, kind: 'guard', x: at.x, z: at.z, faceX: out.x, faceZ: out.z, sector, water, squads: picked, launch: strength, strength, since: time, raider: null });
+            jobs.push({ id: this.nextId++, side, kind: 'guard', x: at.x, z: at.z, faceX: out.x, faceZ: out.z, sector, water, squads: picked, launch: strength, strength, since: time, raider: null, fromX: at.x, fromZ: at.z });
           }
         }
       }
@@ -375,7 +415,7 @@ export class Watch {
         if (at && scout) {
           budget -= scout[1].strength;
           free.splice(free.indexOf(scout), 1);
-          jobs.push({ id: this.nextId++, side, kind: 'picket', x: at.x, z: at.z, faceX: out.x, faceZ: out.z, sector, water, squads: [scout[0]], launch: scout[1].strength, strength: scout[1].strength, since: time, raider: null });
+          jobs.push({ id: this.nextId++, side, kind: 'picket', x: at.x, z: at.z, faceX: out.x, faceZ: out.z, sector, water, squads: [scout[0]], launch: scout[1].strength, strength: scout[1].strength, since: time, raider: null, fromX: at.x, fromZ: at.z });
         }
       }
     }
