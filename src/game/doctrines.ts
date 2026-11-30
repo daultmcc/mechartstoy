@@ -228,7 +228,7 @@ const CANONICAL: Record<Exclude<DoctrineId, 'bastionSpider'>, DoctrineDef> = {
         ],
         // Its vehicles come one at a time rather than in pairs of skimmers, so the factory works faster
         // (but not so fast as the land doctrines': its canals and boats carry more of the fight).
-        interval: 12.5,
+        interval: 14,
       },
       // Boats launch from the dock's door into the water, and only boats: skimmers come from a hover pad,
       // which engineers put up in a base that has a dock (see commander/engineers.ts).
