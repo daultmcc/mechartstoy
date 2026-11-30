@@ -45,9 +45,10 @@ describe('the strategic AI', () => {
 
   it('takes a weakly held neighbour, and leaves a fortress it can only lose to', () => {
     const c = newCampaign('strait', 'alpha');
-    // Caelwold's border army is gone: Crimson's Caelwold is there for the taking from Kestford.
+    // Caelwold's border army is gone and Crimson's reserve is spent: Caelwold is there for the taking from Kestford by a full army (about 70% against its base alone, as calibrated).
     c.armies = c.armies.filter((a) => !(a.nation === 'crimson' && a.province === 'caelwold'));
-    army(c, 'cobalt', 'kestford').strength = 6;
+    c.nations.find((n) => n.id === 'crimson')!.reserve = 0;
+    army(c, 'cobalt', 'kestford').strength = 8;
     expect(ordersFor(c, 'cobalt')).toContainEqual({ type: 'attack', army: army(c, 'cobalt', 'kestford').id, to: 'caelwold' });
     // Against a full Thalgate next door, with nothing else in reach, a small army holds.
     const d = newCampaign('strait', 'alpha');
@@ -87,8 +88,8 @@ describe('all-AI campaigns', () => {
     expect(turns[15]).toBeLessThan(30);
     expect(results.reduce((t, r) => t + r.captures, 0)).toBeGreaterThan(30 * 6);
     expect(summarize(results)).toMatch(/kept the rules/);
-    // Two nations alone: someone breaks through.
+    // Two nations alone fight over their border. (As calibrated, a developed base mostly holds against one full army, so Armour and Raiders alone rarely break through; the pacing rules of the bigger maps, PR 6, are what end such wars.)
     const duel = runCampaigns({ count: 10, prefix: 'd', seats: () => ({ cobalt: strategicAI, crimson: strategicAI, teal: passive }) });
-    expect(duel.filter((r) => r.how !== 'limit').length).toBeGreaterThanOrEqual(8);
+    expect(duel.reduce((t, r) => t + r.captures, 0)).toBeGreaterThan(10 * 10);
   }, 30000);
 });

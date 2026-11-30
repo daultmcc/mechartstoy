@@ -3,7 +3,7 @@ import type { Style } from '../game/commander/advice';
 import { TECH_IDS } from '../game/techs';
 import { edgeFactor } from './matchups';
 import { MAX_ARMY, Order, RAISE_DEVELOPMENT, TECH_COST } from './orders';
-import { GARRISON, RESERVE_DEFENCE, winChance } from './quick';
+import { QUICK, winChance } from './quick';
 import { Army, armiesIn, battleRequest, Campaign, CampaignProvince, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, Stance } from './state';
 import type { DecisionMaker } from './turn';
 import { reach, RESERVE_CAP } from './turn';
@@ -89,7 +89,7 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
     }
     threat.set(p.id, t);
     const here = mine.filter((a) => a.province === p.id).reduce((s, a) => s + a.strength, 0);
-    holding.set(p.id, (here || Math.min(me.reserve, RESERVE_DEFENCE)) + GARRISON[p.development]);
+    holding.set(p.id, (here || Math.min(me.reserve, QUICK.reserveDefence)) + QUICK.garrison[p.development]);
   }
   const worthOf = (p: CampaignProvince) => WORTH[p.development] + (p.capital ? CAPITAL_WORTH : 0);
   /** How much a province of ours wants more armies: its threat beyond what holds it, more for the capital. */
@@ -127,7 +127,7 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
         let exposure = 0;
         for (const p of new Set(group.map((a) => a.province))) {
           const stays = mine.filter((a) => a.province === p && !group.includes(a)).reduce((s, a) => s + a.strength, 0);
-          const left = (stays || Math.min(me.reserve, RESERVE_DEFENCE)) + GARRISON[province(c, p).development];
+          const left = (stays || Math.min(me.reserve, QUICK.reserveDefence)) + QUICK.garrison[province(c, p).development];
           exposure += Math.max(0, (threat.get(p) ?? 0) - left) / Math.max(1, threat.get(p) ?? 1) * worthOf(province(c, p)) * w.keepHome;
         }
         // A full reserve refills an emptied province at once: leaving home counts for less.
