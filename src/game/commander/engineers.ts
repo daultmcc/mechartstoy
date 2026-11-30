@@ -162,9 +162,9 @@ const TRENCH_AHEAD = -1;
 const CANAL_STEP = 3;
 const CANAL_HALF = 1.6;
 const CANAL_DEPTH = 0.9;
-export const CANAL_MOST = 60;
-/** The canal a side may dig grows by this many metres a minute of battle, up to CANAL_LONGEST: a long battle gets a long canal. */
-const CANAL_GROWTH = 15;
+export const CANAL_MOST = 20;
+/** The canal a side may dig grows by this many metres a minute of battle, up to CANAL_LONGEST: a long battle gets a long canal (the boats are a late threat on dry ground). */
+const CANAL_GROWTH = 6;
 export const CANAL_LONGEST = 320;
 /** Ground this far above the sea is too high to dig a canal through (deep cuts are slow: the digging goes down DIG_STEP a pulse). */
 const CANAL_HIGHEST = 5;
