@@ -3,6 +3,7 @@ import type { Style } from '../game/commander/advice';
 import type { MapEdge } from '../game/baseTiers';
 import type { TechId } from '../game/techs';
 import type { RememberedFort } from '../world/scars';
+import type { BorderKind } from './borders';
 
 /*
  * What the campaign keeps about a province and the armies fighting over
@@ -108,6 +109,8 @@ export interface BattleRequest {
    * attack).
    */
   meeting?: boolean;
+  /** The border the (first) attacker comes over, which sets the lie of the land (see borders.ts); unset, the province's band alone does. */
+  border?: BorderKind;
 }
 
 /** A province with nothing remembered yet. */

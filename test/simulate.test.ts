@@ -40,7 +40,8 @@ describe('balance runs', () => {
       expect(new Set(settings.factions.map((f) => f.team)).size).toBeGreaterThan(1);
       expect(s.quick).toBeLessThanOrEqual(s.battles);
     }
-  });
+    // (The Long Coast's calibration battles play a whole campaign first: about 20 s.)
+  }, 60_000);
 
   it('plays a battle headlessly and links back to it', () => {
     const r = runBattle(short, 1);

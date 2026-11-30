@@ -90,6 +90,9 @@ export const SCENARIOS: Scenario[] = [
   { id: 'province', label: 'Rolled provinces (battle generator)', battles: 24, quick: 8, setup: () => {}, generate: (battle) => generateBattle(rollProvince(String(battle))).settings, optIn: true },
   // Battles as all-AI Strait campaigns ask for them (campaign/calibrate.ts), for calibrating quick-resolve.
   { id: 'campaign', label: 'Strait campaign battles (calibration)', battles: 24, quick: 8, setup: () => {}, generate: (battle) => generateBattle(campaignRequest(battle)).settings, optIn: true },
+  // The same from the bigger maps.
+  { id: 'campaign-marches', label: 'Marches campaign battles (calibration)', battles: 24, quick: 8, setup: () => {}, generate: (battle) => generateBattle(campaignRequest(battle, 'marches')).settings, optIn: true },
+  { id: 'campaign-longcoast', label: 'Long Coast campaign battles (calibration)', battles: 24, quick: 8, setup: () => {}, generate: (battle) => generateBattle(campaignRequest(battle, 'longCoast')).settings, optIn: true },
 ];
 
 /** Conquest battles still going after this many minutes are called undecided. */

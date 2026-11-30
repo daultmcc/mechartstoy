@@ -2131,3 +2131,94 @@ body.photo #hillbar { display: none; }
     position: static;
   }
 }
+
+/* Borders: the country an attack crosses (campaign/borders.ts). Drawn along cell edges on shaped maps, on the link lines on the Strait. */
+.campaign-map .border {
+  fill: none;
+  stroke-linecap: round;
+}
+
+.campaign-map .border.ridge {
+  stroke: #8b6b4a;
+  stroke-width: 0.7;
+  stroke-dasharray: 0.7 0.3;
+}
+
+.campaign-map .border.hills {
+  stroke: #b39b6c;
+  stroke-width: 0.45;
+  stroke-dasharray: 0.5 0.5;
+}
+
+.campaign-map .border.canyon {
+  stroke: #b5652f;
+  stroke-width: 0.55;
+}
+
+.campaign-map .border.barrens {
+  stroke: #d8c184;
+  stroke-width: 0.45;
+  stroke-dasharray: 0.1 0.7;
+}
+
+.campaign-map .border.woods {
+  stroke: #4c8a50;
+  stroke-width: 0.6;
+  stroke-dasharray: 0.35 0.35;
+}
+
+.campaign-map .border.river {
+  stroke: #4f8fc4;
+  stroke-width: 0.55;
+}
+
+.campaign-map .border.lakes {
+  stroke: #7ab4e0;
+  stroke-width: 0.5;
+  stroke-dasharray: 0.9 0.45;
+}
+
+.campaign-map .border.shore {
+  stroke: #4f8fc4;
+  stroke-width: 0.45;
+  stroke-dasharray: 0.1 0.6;
+}
+
+.campaign-map .link.land.b-ridge {
+  stroke: #8b6b4a;
+  stroke-width: 1.6;
+  stroke-dasharray: 1.6 0.6;
+}
+
+.campaign-map .link.land.b-hills {
+  stroke: #b39b6c;
+  stroke-width: 1;
+  stroke-dasharray: 1 1;
+}
+
+.campaign-map .link.land.b-canyon {
+  stroke: #b5652f;
+  stroke-width: 1.2;
+}
+
+.campaign-map .link.land.b-barrens,
+.campaign-map .link.rail.b-barrens {
+  stroke: #d8c184;
+}
+
+.campaign-map .link.land.b-woods {
+  stroke: #4c8a50;
+  stroke-width: 1.2;
+}
+
+.campaign-map .link.land.b-lakes {
+  stroke: #7ab4e0;
+  stroke-width: 1;
+  stroke-dasharray: 1.6 0.8;
+}
+
+.campaign-map .link.land.b-shore {
+  stroke: #4f8fc4;
+  stroke-width: 0.9;
+  stroke-dasharray: 0.2 1.2;
+}

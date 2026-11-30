@@ -4,6 +4,7 @@ import type { DoctrineId } from '../../game/doctrines';
 import type { Style } from '../../game/commander/advice';
 import type { Development, ProvinceFeature, TerrainBand } from '../province';
 import type { CampaignMap, LandBlob, LinkKind, MapProvince } from './types';
+import { assignBorders, BorderKind } from '../borders';
 
 /*
  * Campaign maps from a description (campaign plan, PR 6): a coastline,
@@ -384,14 +385,18 @@ export function generateMap(spec: MapSpec): CampaignMap {
     nation: nations[centres[i].nation].id,
     ...(capital[centres[i].nation] === i ? { capital: true } : {}),
   }));
-  const links: [string, string, LinkKind][] = [...linkSet].map(([key, kind]) => {
+  const plain: [string, string, LinkKind][] = [...linkSet].map(([key, kind]) => {
     const [a, b] = key.split('|').map(Number);
     return [ids[a], ids[b], kind];
   });
+  const mapNations = nations.map(({ id, name, color, doctrine, style, standIn }) => ({ id, name, color, doctrine, style, ...(standIn ? { standIn } : {}) }));
+  // 6. Borders: the country each link crosses (see borders.ts).
+  const borders = assignBorders({ provinces, links: plain, nations: mapNations }, spec.id);
+  const links: [string, string, LinkKind, BorderKind][] = plain.map(([a, b, kind]) => [a, b, kind, borders.get(a < b ? `${a}|${b}` : `${b}|${a}`)!]);
   return {
     id: spec.id,
     name: spec.name,
-    nations: nations.map(({ id, name, color, doctrine, style, standIn }) => ({ id, name, color, doctrine, style, ...(standIn ? { standIn } : {}) })),
+    nations: mapNations,
     provinces,
     links,
     land: { width: spec.width, height: spec.height, blobs: spec.land },

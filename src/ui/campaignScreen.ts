@@ -3,7 +3,8 @@ import { CAMPAIGN_MAPS } from '../campaign/maps';
 import { mapShapes } from '../campaign/maps/cells';
 import { generateBattle } from '../campaign/generator';
 import type { BattleRequest } from '../campaign/province';
-import { Army, Campaign, CampaignProvince, nationOf } from '../campaign/state';
+import { Army, borderBetween, Campaign, CampaignProvince, nationOf, neighbours, province } from '../campaign/state';
+import { BorderKind, BORDERS } from '../campaign/borders';
 import { DOCTRINES } from '../game/doctrines';
 import { STYLES } from '../game/commander/advice';
 import type { BattleSettings } from '../game/settings';
@@ -297,7 +298,7 @@ export class CampaignScreen {
 
   private legend(): HTMLElement {
     const p = el('p', { class: 'hint legend' });
-    p.textContent = 'Lines: land, rail (dashed), river (blue), sea (dotted). Pips: development. ★ capital. Badges: armies (strength; S screening, E evading). Crossed swords: a battle this turn (orange where the province changed hands); click one in the report to pick it out. Hover a province or army for more.';
+    p.textContent = 'Lines: land, rail (dashed), river (blue), sea (dotted). Borders: mountain wall (brown), hills (tan dashes), gorge (rust), dry plain (sand dots), forest (green), lakes (light blue dashes), shore (blue dots); the border an attack crosses sets the battlefield. Pips: development. ★ capital. Badges: armies (strength; S screening, E evading). Crossed swords: a battle this turn (orange where the province changed hands); click one in the report to pick it out. Hover a province or army for more.';
     return p;
   }
 
@@ -332,14 +333,32 @@ export class CampaignScreen {
       for (const [id, cell] of shapes.cells)
         for (const e of cell.edges) if (e.other && id < e.other && at.has(e.other) && owned(id) !== owned(e.other)) front += `M${e.from[0]},${e.from[1]}L${e.to[0]},${e.to[1]}`;
       cells.append(svg('path', { d: front, class: 'front' }));
+      // Borders worth drawing (open country isn't; straits are the sea links), one path per kind.
+      const borderOf = new Map(c.links.map((l) => [l.a < l.b ? `${l.a}|${l.b}` : `${l.b}|${l.a}`, l.border]));
+      const drawn = new Map<BorderKind, string>();
+      for (const [id, cell] of shapes.cells)
+        for (const e of cell.edges) {
+          if (!e.other || id >= e.other) continue;
+          const b = borderOf.get(`${id}|${e.other}`);
+          if (!b || b === 'open' || b === 'strait') continue;
+          drawn.set(b, `${drawn.get(b) ?? ''}M${e.from[0]},${e.from[1]}L${e.to[0]},${e.to[1]}`);
+        }
+      for (const [b, d] of drawn) cells.append(svg('path', { d, class: `border ${b}` }));
       root.append(cells);
     }
     // Links, under the markers (on a shaped map, borders show the land links).
     for (const l of c.links) {
-      if (shapes && l.kind === 'land') continue;
+      // (Rivers are drawn along the border they run down.)
+      if (shapes && (l.kind === 'land' || l.kind === 'river')) continue;
       const a = at.get(l.a)!;
       const b = at.get(l.b)!;
-      root.append(svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: `link ${l.kind}` }));
+      const line = svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: `link ${l.kind}${l.border ? ` b-${l.border}` : ''}` });
+      if (l.border) {
+        const tip = svg('title');
+        tip.textContent = `${a.name} to ${b.name}: ${BORDERS[l.border].label.toLowerCase()} (${BORDERS[l.border].blurb.toLowerCase()})`;
+        line.append(tip);
+      }
+      root.append(line);
     }
     const fought = new Map((s.battles(view) ?? []).map((b) => [b.record.province, b.record]));
     const names = !shapes || c.provinces.length <= 60;
@@ -388,6 +407,12 @@ export class CampaignScreen {
     tip.textContent = [
       `${p.name}: ${owner.name}${p.capital ? ', capital' : ''}`,
       `${p.band}${p.features.length ? `, ${p.features.join(', ')}` : ''}`,
+      `borders: ${neighbours(c, p.id)
+        .map((q) => {
+          const b = borderBetween(c, p.id, q);
+          return `${province(c, q).name} (${b ? BORDERS[b].label.toLowerCase() : 'open'})`;
+        })
+        .join(', ')}`,
       `development ${p.development} (${DEVELOPMENT[p.development]}), home ${p.home}`,
       `${m.battles} battle${m.battles === 1 ? '' : 's'} here${m.lastTurn >= 0 ? `, last on turn ${m.lastTurn}` : ''}${m.heat > 0 ? `, heat ${m.heat.toFixed(2)}` : ''}`,
       ...m.landmarks.map((l) => `wreck: ${l.name} (turn ${l.turn})`),

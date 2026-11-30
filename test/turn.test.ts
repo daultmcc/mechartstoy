@@ -3,7 +3,7 @@ import type { Rng } from '../src/core/rng';
 import { checkOrders, Order } from '../src/campaign/orders';
 import { quickResolve } from '../src/campaign/quick';
 import type { BattleReport } from '../src/campaign/report';
-import { attacksFor, Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
+import { attacksFor, borderBetween, Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
 import { DecisionMaker, INDUSTRY_BASE, INDUSTRY_PER_ARMY, passive, playTurn, reach, RESERVE_CAP, reserveCap, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
 import { TECH_IDS } from '../src/game/techs';
 
@@ -203,7 +203,8 @@ describe('a turn', () => {
     const crimson = army(c, 'crimson', 'caelwold');
     raiseArmy(c, 'teal', 'norbridge', 3);
     const teal = army(c, 'teal', 'norbridge');
-    expect(linkBetween(c, 'norbridge', 'kestford')).toBe('river');
+    expect(linkBetween(c, 'norbridge', 'kestford')).toBe('land');
+    expect(borderBetween(c, 'norbridge', 'kestford')).toBe('ridge');
     const seen: Parameters<Resolver>[0][] = [];
     playTurn(
       c,
@@ -212,6 +213,8 @@ describe('a turn', () => {
     );
     expect(seen).toHaveLength(1);
     expect(seen[0].attackers.map((a) => a.nation)).toEqual(['crimson', 'teal']);
+    // The ground is the border the first attacker crosses: Crimson's railway over open country, not Teal's mountain wall.
+    expect(seen[0].border).toBe('open');
   });
 
   it('screens strike weaker enemies that move up next door, without taking ground; evaders fall back from a stronger attack', () => {

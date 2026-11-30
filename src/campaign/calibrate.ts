@@ -18,21 +18,23 @@ import { CampaignSession } from './session';
 
 /** Battles taken from each Strait campaign, spread over its turns. */
 const PER_CAMPAIGN = 6;
-const campaigns = new Map<number, BattleRequest[]>();
+const campaigns = new Map<string, BattleRequest[]>();
 
 /**
- * The n-th calibration battle (from 1): a battle an all-AI Strait campaign
- * asked for. Which battles these are depends on the AI and quick-resolve, so
- * calibration points keep their requests (see CalibrationPoint).
+ * The n-th calibration battle (from 1): a battle an all-AI campaign on the
+ * map (the Strait unless named) asked for. Which battles these are depends
+ * on the AI and quick-resolve, not on the battlefields, so a run before and
+ * after a battlefield change plays the same requests; calibration points
+ * keep their requests anyway (see CalibrationPoint).
  */
-export function campaignRequest(n: number): BattleRequest {
+export function campaignRequest(n: number, map = 'strait'): BattleRequest {
   const k = Math.floor((n - 1) / PER_CAMPAIGN);
-  let list = campaigns.get(k);
+  let list = campaigns.get(`${map}:${k}`);
   if (!list) {
-    const s = new CampaignSession('strait', `cal${k}`);
+    const s = new CampaignSession(map, map === 'strait' ? `cal${k}` : `cal-${map}-${k}`);
     s.playToEnd();
     list = s.requests.flat();
-    campaigns.set(k, list);
+    campaigns.set(`${map}:${k}`, list);
   }
   const i = (n - 1) % PER_CAMPAIGN;
   return structuredClone(list[Math.floor((i * list.length) / PER_CAMPAIGN)]);
