@@ -85,6 +85,7 @@ const EVENT_TYPES: Record<keyof GameEvents, true> = {
   earthwork: true,
   hunt: true,
   intercept: true,
+  flank: true,
   span: true,
   hacked: true,
   militia: true,

@@ -52,6 +52,9 @@ const REARGUARD_LEASH = 16;
 const HUNT_GUARD = 12;
 /** A squad on watch fights what comes within this of its post (or its raiders), and otherwise keeps to it. */
 const WATCH_LEASH = 16;
+/** A reserve waiting behind the push fights what comes this near it; swinging round a flank, only what's this close. */
+const RESERVE_LEASH = 14;
+const FLANK_LEASH = 7;
 /**
  * Whether a squad is one of the `share` of squads that hold outposts (see
  * the outpostHold setting): fixed per squad, spread evenly by the golden ratio.
@@ -251,6 +254,19 @@ export function aiSystem(ctx: SimContext): System {
           const onGuard = armed.target !== null && world.isAlive(armed.target) && D.hypot(world.req(armed.target, Transform).x - hunt.x, world.req(armed.target, Transform).z - hunt.z) < HUNT_GUARD;
           if (!onGuard) {
             moveTo(mover, t, hunt.x + ai.rallyOffsetX * 0.2, hunt.z + ai.rallyOffsetZ * 0.2, hunt.x, hunt.z);
+            continue;
+          }
+        }
+        // In the attack's reserve (see commander/flanks.ts): waiting behind the push, fighting only what comes near;
+        // swinging round the flank without stopping for long; then into the side of the fight.
+        const flank = !post && ctx.orders[faction].stance === 'auto' && !ctx.orders[faction].rally ? ctx.commander.flanks.forSquad(ai.squad) : undefined;
+        if (flank && flank.side === faction) {
+          const busy = armed.target !== null && world.isAlive(armed.target);
+          const close = busy && near(world, armed.target!, t, flank.stage === 'flank' ? FLANK_LEASH : RESERVE_LEASH);
+          if (flank.stage === 'strike' ? !busy : !close) {
+            const k = flank.stage === 'strike' ? 0.4 : 0.6;
+            const face = flank.stage === 'reserve' ? { x: flank.strikeX, z: flank.strikeZ } : { x: flank.x, z: flank.z };
+            moveTo(mover, t, flank.x + ai.rallyOffsetX * k, flank.z + ai.rallyOffsetZ * k, face.x, face.z);
             continue;
           }
         }

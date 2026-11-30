@@ -123,7 +123,7 @@ export class Roles {
       }
       // Squads on a task force do its job.
       const squad = world.req(e, Ai).squad;
-      if (forces.forSquad(squad)?.side === side || ctx.commander.hunts.forSquad(squad)?.side === side || ctx.commander.watch.forSquad(squad)?.side === side) continue;
+      if (forces.forSquad(squad)?.side === side || ctx.commander.hunts.forSquad(squad)?.side === side || ctx.commander.watch.forSquad(squad)?.side === side || ctx.commander.flanks.forSquad(squad)?.side === side) continue;
       if (ANTI_AIR.has(def.id)) flak[side].push(e);
       else if (def.role === 'artillery') artillery[side].push(e);
       else if (def.category === 'vehicle' && !flies && world.req(e, Mover).move !== 'naval') vehicles[side].push(e);

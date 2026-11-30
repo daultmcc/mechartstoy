@@ -113,6 +113,8 @@ export type GameEvents = {
   hunt: { faction: number; x: number; z: number; unit: string; done: boolean };
   /** A side sends squads to meet raiders heading for something of its (see commander/watch.ts). */
   intercept: { faction: number; x: number; z: number; water: boolean };
+  /** A side's reserve swings round the side of a fight, or slips past to hit the enemy's base (`raid`; see commander/flanks.ts). */
+  flank: { faction: number; x: number; z: number; raid: boolean; target: number };
   /** Engineers threw a temporary bridge across water, or it came down (`down`; see commander/engineers.ts). */
   span: { faction: number; x: number; z: number; down: boolean };
   /** A town's people took up arms against a side that razed too much of it (see towns.ts). */

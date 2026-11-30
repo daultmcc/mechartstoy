@@ -192,7 +192,7 @@ export class TaskForces {
       if (s.side !== side) continue;
       army += s.strength;
       // Squads hunting a gun (see hunts.ts) are busy too.
-      if (s.free && !busy.has(q) && !ctx.commander.hunts.forSquad(q) && !ctx.commander.watch.forSquad(q)) free.push([q, s]);
+      if (s.free && !busy.has(q) && !ctx.commander.hunts.forSquad(q) && !ctx.commander.watch.forSquad(q) && !ctx.commander.flanks.forSquad(q)) free.push([q, s]);
     }
     const budget = army * share - mine.reduce((sum, tf) => sum + tf.strength, 0);
     if (budget < LEAST_FORCE) return;
