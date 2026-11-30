@@ -187,7 +187,8 @@ export function assignBorders(map: Pick<CampaignMap, 'provinces' | 'links' | 'na
         if (isFront && (n.home + 1) / (n.all + 2) > HOME_CAP) w *= 0.05;
       }
       const share = total > 0 ? weight.get(g)! / total : 0;
-      w *= Math.min(6, Math.max(0.15, ((TARGET_GROUND[g] + 0.03) / (share + 0.03)) ** 2));
+      const short = (TARGET_GROUND[g] + 0.03) / (share + 0.03);
+      w *= Math.min(6, Math.max(0.15, short * short));
       options.push([k, w]);
     }
     const sum = options.reduce((t, [, w]) => t + w, 0);

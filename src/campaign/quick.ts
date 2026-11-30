@@ -84,9 +84,9 @@ export const QUICK: QuickParams = {
   saturation: 38,
   join: 0.19,
   // Measured on the Strait only (see above); every other doctrine counts as 1.
-  doctrine: { armour: 1.05, raiders: 0.95, tidewater: 3.1 },
-  // By ground (borders.ts), PROVISIONAL: fitted with the Strait's bordered battles, refit with all three maps.
-  ground: { tidewater: { wet: 3.9, mixed: 0.78, dry: 0.35, high: 0.35 } },
+  doctrine: { armour: 1.05, raiders: 0.95, tidewater: 3.2 },
+  // By ground (borders.ts): fitted on 1,020 real battles over all three maps, with and without borders (2026-11-30).
+  ground: { tidewater: { wet: 2.2, mixed: 1.1, dry: 0.36, high: 0.42 } },
 };
 
 /** The first cut's numbers (PR 3), for comparison. */
