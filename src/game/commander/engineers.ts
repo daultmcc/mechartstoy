@@ -189,7 +189,7 @@ const HARBOUR_WATER = 20;
  * enemy's guns.
  */
 const CANAL_REACH = 0.85;
-const CANAL_KEEP_OFF = 12;
+const CANAL_KEEP_OFF = 18;
 /** Seconds between looks for a shore while the water hasn't changed (buildings may have). */
 const SHORE_RECHECK = 20;
 
