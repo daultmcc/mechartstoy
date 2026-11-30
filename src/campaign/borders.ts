@@ -81,6 +81,9 @@ const BAND_BORDERS: Record<TerrainBand, Partial<Record<BorderKind, number>>> = {
   ruins: { barrens: 2, open: 1, canyon: 1 },
 };
 
+/** Bands whose country has no shore or lake borders. */
+const DRY_BANDS = new Set<TerrainBand>(['highland', 'desert']);
+
 /** The ground a doctrine fights best on, where the balance sims show one: a nation's borders lean that way, a little. */
 export const HOME_GROUNDS: Partial<Record<DoctrineId, Ground>> = {
   tidewater: 'wet',
@@ -163,6 +166,8 @@ export function assignBorders(map: Pick<CampaignMap, 'provinces' | 'links' | 'na
     for (const p of [pa, pb]) for (const [k, w] of Object.entries(BAND_BORDERS[p.band]) as [BorderKind, number][]) weights.set(k, (weights.get(k) ?? 0) + w);
     // A pass is a way through high ground.
     if (pa.features.includes('pass') || pb.features.includes('pass')) weights.set('ridge', (weights.get('ridge') ?? 0) + 2);
+    // No shore or lakes along mountain or desert country, nor through a pass: wet borders stay in low, green country.
+    if ([pa, pb].some((p) => DRY_BANDS.has(p.band) || p.features.includes('pass'))) for (const k of [...weights.keys()]) if (BORDERS[k].ground === 'wet') weights.delete(k);
     const isFront = frontier(a, b);
     const options: [BorderKind, number][] = [];
     for (const [k, w0] of weights) {
