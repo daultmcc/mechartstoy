@@ -42,14 +42,20 @@ import { Shortcuts } from './shortcuts';
  * - Bastion puts up comms arrays: masts at the front that spot for its guns
  *   like a small sensor mast, so howitzers fire at their full range there.
  * - Tidewater builds what its base lacks (a hover pad where it has a dock,
- *   a dock on the nearest shore where it hasn't) and digs canals: channels
- *   of boat-deep water, a few metres at a time, out from its water toward
- *   the enemy until its boats can shell the enemy base, or toward its own
- *   base when there's no shore near enough for a dock. Where there's no
- *   boat-deep water to dig from at all, they dig a harbour basin by the base
- *   and put the dock on it. The base's missing dock or pad, and the digging
- *   toward it, come before anything else. A canal never cuts one base off
- *   from another by land.
+ *   a dock where it hasn't) and digs canals: channels of boat-deep water, a
+ *   few metres at a time, out from its water toward the enemy until its
+ *   boats can shell the enemy base, or toward its own base when there's no
+ *   shore near enough for a dock. The dock goes where its water leads: on
+ *   the nearest shore if a canal from there toward the enemy is short
+ *   enough, otherwise on a harbour basin dug out in front of the base (see
+ *   harbourPlan), which the canal then carries on from. The base's missing
+ *   dock or pad, and the digging toward it, come before anything else, and
+ *   the canal toward the enemy before walls; the canal may grow longer as
+ *   the battle goes on (see canalBudget), and Tidewater trains an extra
+ *   engineer while there's canal to dig. A canal never cuts one base off
+ *   from another by land, and its diggers stand beside it on ground still
+ *   joined to home; one that's cut off anyway (shoved across, say) throws a
+ *   footbridge back over the canal.
  * - Skyline puts up forward helipads at outposts it holds out toward the
  *   enemy, where its aircraft rearm without flying all the way home.
  * - Land armies (everyone but Tidewater) answer boats shelling them: they
@@ -74,7 +80,7 @@ import { Shortcuts } from './shortcuts';
  *
  * Walls, field towers and comms arrays crumble over BuildingDef.lasts and
  * aren't rebuilt, so they don't pile up; earthworks stay, but a side digs
- * at most EARTHWORKS_MOST lines and CANAL_MOST of canal.
+ * at most EARTHWORKS_MOST lines and canalBudget of canal.
  *
  * Engineers aren't part of the army: they take no cap, never join an attack
  * or a task force, and stay home when there's nothing to build. The rally
@@ -157,10 +163,19 @@ const CANAL_STEP = 3;
 const CANAL_HALF = 1.6;
 const CANAL_DEPTH = 0.9;
 export const CANAL_MOST = 60;
-/** Ground this far above the sea is too high to dig a canal through. */
-const CANAL_HIGHEST = 3.2;
-/** How far ahead of the stretch it's digging an engineer stands (out of the water it lets in). */
+/** The canal a side may dig grows by this many metres a minute of battle, up to CANAL_LONGEST: a long battle gets a long canal. */
+const CANAL_GROWTH = 15;
+export const CANAL_LONGEST = 320;
+/** Ground this far above the sea is too high to dig a canal through (deep cuts are slow: the digging goes down DIG_STEP a pulse). */
+const CANAL_HIGHEST = 5;
+/** How far beside the stretch it's digging an engineer stands (out of the water it lets in). */
 const CANAL_STAND = 3.4;
+/** Seconds an engineer is cut off from home by land before it throws a footbridge back. */
+const STRANDED_AFTER = 8;
+/** How far a cut-off engineer looks for the canal to bridge back over. */
+const STRANDED_SEARCH = 12;
+/** Extra Tidewater engineers while it has canal to dig. */
+const CANAL_CREW = 1;
 /** How far beyond its base a Tidewater side looks for a shore for a dock. */
 const DOCK_SEARCH = 26;
 /** A canal toward the base stops this far beyond the base pad's edge, where a dock can go on its end. */
@@ -182,6 +197,21 @@ const SHORE_RECHECK = 20;
 const BASIN_LENGTH = 10;
 const BASIN_HALF = 4;
 const BASIN_OUT = [9, 12, 15];
+/**
+ * A basin in front of the base is dug instead of using the nearest shore
+ * when the canal toward the enemy from that shore would be this many metres
+ * longer than from the basin (the basin's own digging, and a margin).
+ */
+const BASIN_WORTH = 24;
+/** How much longer than a straight line a dug canal comes out, for guessing a basin's (round hills and the like). */
+const CANAL_WINDING = 1.25;
+/** Earth (in metres of height over the basin's 1 m cells) a metre more of canal from a basin toward the enemy counts as, choosing where the basin goes. */
+const BASIN_AIM = 5;
+/** Seconds before a side tries again to dig on toward an enemy when every way it found was blocked (by its own walls, say). */
+const CANAL_RETRY = 60;
+/** Ways round a blocked stretch tried before giving up for a while, and how wide a berth each blocked spot gets. */
+const CANAL_REPLANS = 4;
+const CANAL_DETOUR = 3;
 
 /** Legion's walls in front of its trench line: how far ahead of the line, and how far either side of its middle (the gap between is for its fire). */
 const LEGION_WALL_AHEAD = 5.5;
@@ -245,6 +275,16 @@ function iceBridges(ctx: SimContext, side: number): boolean {
 }
 
 /** Most engineers' bridges a side can have standing, and most of those as shortcuts. */
+/** Metres of canal a side may have dug by now (see CANAL_GROWTH). */
+export function canalBudget(time: number): number {
+  return Math.min(CANAL_LONGEST, CANAL_MOST + (CANAL_GROWTH * time) / 60);
+}
+
+/** How near an enemy base a canal toward it has to get: its HQ in a missile boat's reach, not under its guns. */
+function canalReach(ctx: SimContext, target: { radius: number }): number {
+  return Math.max(ctx.units.missileBoat.weapon.range * CANAL_REACH, target.radius + CANAL_KEEP_OFF);
+}
+
 function spansMost(ctx: SimContext, side: number): number {
   return SPANS_MOST + (iceBridges(ctx, side) ? ICE_MORE : 0);
 }
@@ -433,8 +473,8 @@ export class Engineers {
   /** Per side: trench lines dug or begun, and metres of canal dug. */
   private lines: number[] = [];
   private canalDug: number[] = [];
-  /** Per side and canal goal ('home' or an enemy side): set once that canal can go no further. */
-  private canalDone = new Set<string>();
+  /** Per side and canal goal ('home' or an enemy side): until when that canal goes no further (for good once it's there; a while when it's blocked). */
+  private canalDone = new Map<string, number>();
   /** Per side: where idle engineers wait (behind a push), or null for home. */
   private waits: (Point | null)[] = [];
   /** Per side: the last shore found for a dock (or none), when, and for which version of the water. */
@@ -445,6 +485,12 @@ export class Engineers {
   private routes = new Map<string, { points: Point[]; next: number }>();
   /** Per side: a harbour basin has been planned. */
   private basins = new Set<number>();
+  /** Per side: where its dock goes, once chosen (see harbourPlan), and the middle of the basin it chose to dig, if that. */
+  private plans: ({ kind: 'shore' | 'basin'; basin?: Earthwork[] } | undefined)[] = [];
+  /** Per side, as of the last update: it has canal to dig (it trains CANAL_CREW more engineers). */
+  private digging: boolean[] = [];
+  /** Since when each engineer has been cut off from home by land (see strandedJob). */
+  private stranded = new Map<Entity, number>();
   /** Engineers' bridges standing. */
   private spans: Span[] = [];
   /** Seconds put in on each bridge going up, by where it goes. */
@@ -554,6 +600,8 @@ export class Engineers {
     this.batteries = new Array(n).fill(0);
     this.open = new Array(n).fill(0);
     this.waits = new Array(n).fill(null);
+    this.digging = new Array(n).fill(false);
+    for (const e of this.stranded.keys()) if (!world.isAlive(e)) this.stranded.delete(e);
     while (this.lines.length < n) {
       this.lines.push(0);
       this.canalDug.push(0);
@@ -587,6 +635,13 @@ export class Engineers {
       if (crew[side].length === 0 && !hq[side]) continue;
       const jobs = this.jobsFor(world, ctx, side);
       this.open[side] = jobs.length;
+      // An engineer cut off from home by a canal bridges its way back before anything else.
+      for (const e of crew[side]) {
+        const back = this.strandedJob(world, ctx, side, e);
+        if (!back) continue;
+        this.jobs.set(e, back);
+        this.sideOf.set(e, side);
+      }
       // Urgent jobs first, each to the nearest engineer; then each engineer to the nearest open job, in a fixed order.
       for (let k = 0; k < jobs.length; ) {
         const job = jobs[k];
@@ -995,7 +1050,11 @@ export class Engineers {
       const version = ctx.navs.for('naval').passableVersion;
       let known = this.shores[side];
       if (!known || known.version !== version || world.time >= known.at + SHORE_RECHECK) {
-        known = { version, at: world.time, shore: findShore(field, home, def.radius, fits, DOCK_SEARCH, HARBOUR_WATER) };
+        const plan = this.harbourPlan(ctx, side, def, fits);
+        // With a basin chosen, the dock goes on it (once it's dug), not on any other shore.
+        const basin = plan.basin?.[0];
+        const by = basin ? (x: number, z: number, r: number) => distanceToSegment(x, z, { x: basin.ax, z: basin.az }, { x: basin.bx, z: basin.bz }) <= BASIN_HALF + r + 4 && fits(x, z, r) : fits;
+        known = { version, at: world.time, shore: findShore(field, home, def.radius, by, DOCK_SEARCH, HARBOUR_WATER) };
         this.shores[side] = known;
       }
       const shore = known.shore ?? this.berths[side] ?? null;
@@ -1005,6 +1064,41 @@ export class Engineers {
       }
     }
     return out;
+  }
+
+  /**
+   * Where a side without a dock puts one, chosen once: on the nearest shore
+   * (see findShore), unless the canal from that water toward the nearest
+   * enemy would be BASIN_WORTH longer than from a harbour basin dug out in
+   * front of the base (or there's no shore near at all), when it digs the
+   * basin (see planBasin) and the dock goes on that. Water that already
+   * reaches the enemy, or a short canal from it, keeps the shore.
+   */
+  private harbourPlan(ctx: SimContext, side: number, def: BuildingDef, fits: (x: number, z: number, r: number) => boolean): { kind: 'shore' | 'basin'; basin?: Earthwork[] } {
+    const known = this.plans[side];
+    if (known) return known;
+    const { field } = ctx;
+    const home = field.baseSites[side];
+    const enemy = this.nearestEnemy(ctx, side);
+    const choose = (plan: { kind: 'shore' | 'basin'; basin?: Earthwork[] }) => (this.plans[side] = plan);
+    if (enemy === null) return choose({ kind: 'shore' });
+    const target = field.baseSites[enemy];
+    const reach = canalReach(ctx, target);
+    const shore = findShore(field, home, def.radius, fits, DOCK_SEARCH, HARBOUR_WATER);
+    let fromShore = Infinity;
+    if (shore) {
+      const naval = ctx.navs.for('naval');
+      const r = def.radius + 2.5;
+      const cell = naval.nearestOpen(shore.x + D.cos(shore.heading) * r, shore.z - D.sin(shore.heading) * r, 4);
+      const route = cell ? canalRoute(ctx, naval.center(cell[0], cell[1]), target, reach) : null;
+      fromShore = route === 'reached' ? 0 : route ? route.dry : Infinity;
+    }
+    if (fromShore <= BASIN_WORTH) return choose({ kind: 'shore' });
+    const basin = this.planBasin(ctx, side);
+    if (!basin) return choose({ kind: 'shore' });
+    const end = basin[0];
+    const fromBasin = Math.max(0, D.hypot(target.x - end.bx, target.z - end.bz) - reach) * CANAL_WINDING;
+    return choose(shore && fromShore <= fromBasin + BASIN_WORTH ? { kind: 'shore' } : { kind: 'basin', basin });
   }
 
   private nearestEnemy(ctx: SimContext, side: number): number | null {
@@ -1029,29 +1123,84 @@ export class Engineers {
   private canalJob(world: World, ctx: SimContext, side: number): DigJob | null {
     let work = this.works.find((w) => w.side === side && w.kind === 'canal' && !w.done);
     if (!work) {
-      if (this.canalDug[side] >= CANAL_MOST) return null;
+      if (this.canalDug[side] >= canalBudget(world.time)) return null;
       work = this.planCanal(world, ctx, side) ?? undefined;
       if (!work) return null;
       this.works.push(work);
     }
-    const stand = this.canalStand(ctx, work);
+    this.digging[side] = true;
+    const stand = this.canalStand(ctx, work, side);
     if (!stand || !this.safe(world, ctx, side, stand.x, stand.z)) return null;
-    return { kind: 'dig', work, x: work.bx, z: work.bz, standX: stand.x, standZ: stand.z, urgent: work.harbour };
+    return { kind: 'dig', work, x: work.bx, z: work.bz, standX: stand.x, standZ: stand.z, urgent: true };
   }
 
-  /** Where an engineer stands to dig a canal stretch: on dry ground past its end, or to one side. */
-  private canalStand(ctx: SimContext, w: Earthwork): Point | null {
+  /**
+   * Where an engineer stands to dig a canal stretch: beside its end, on the
+   * bank toward home first, on dry ground joined to home by land. Not past
+   * the end, where the next stretch goes (it would dig the ground out from
+   * under itself), unless there's nowhere else.
+   */
+  private canalStand(ctx: SimContext, w: Earthwork, side: number): Point | null {
     const len = Math.max(1e-3, D.hypot(w.bx - w.ax, w.bz - w.az));
     const ux = (w.bx - w.ax) / len;
     const uz = (w.bz - w.az) / len;
     const foot = ctx.navs.for('foot');
+    const home = ctx.field.baseSites[side];
     const stand = CANAL_STAND + (w.half ?? CANAL_HALF) - CANAL_HALF;
-    for (const [f, sd] of [[1, 0], [0.4, 1], [0.4, -1], [-0.3, 1], [-0.3, -1]]) {
+    // Which side of the canal home is on (the sideways offset below is (-uz, ux) times sd).
+    const near = (home.x - w.bx) * -uz + (home.z - w.bz) * ux >= 0 ? 1 : -1;
+    for (const [f, sd] of [[0.4, near], [-0.3, near], [0.4, -near], [-0.3, -near], [1, 0]]) {
       const x = w.bx + ux * stand * f - uz * stand * sd;
       const z = w.bz + uz * stand * f + ux * stand * sd;
-      if (ctx.field.contains(x, z, 1) && !ctx.field.isWater(x, z) && foot.terrainAllowsAt(x, z)) return { x, z };
+      if (ctx.field.contains(x, z, 1) && !ctx.field.isWater(x, z) && foot.terrainAllowsAt(x, z) && foot.connected({ x, z }, home)) return { x, z };
     }
     return null;
+  }
+
+  /**
+   * A footbridge back over the canal for an engineer cut off from home by
+   * land for STRANDED_AFTER (a stretch dug beside it, a shove across): over
+   * the nearest of the side's dug stretches within STRANDED_SEARCH, from the
+   * engineer's bank to one joined to home. Null if it isn't cut off, or no
+   * bridge will do (it waits where it is).
+   */
+  private strandedJob(world: World, ctx: SimContext, side: number, e: Entity): BridgeJob | null {
+    const t = world.req(e, Transform);
+    const home = ctx.field.baseSites[side];
+    const foot = ctx.navs.for('foot');
+    if (foot.connected(t, home)) {
+      this.stranded.delete(e);
+      return null;
+    }
+    const since = this.stranded.get(e);
+    if (since === undefined) this.stranded.set(e, world.time);
+    if (since === undefined || world.time - since < STRANDED_AFTER || this.spansOf(side) >= spansMost(ctx, side)) return null;
+    const { field } = ctx;
+    let best: BridgeJob | null = null;
+    let bestD = Infinity;
+    for (const w of this.works) {
+      if (w.kind !== 'canal' || w.side !== side || !w.done) continue;
+      const mx = (w.ax + w.bx) / 2;
+      const mz = (w.az + w.bz) / 2;
+      const d = D.hypot(mx - t.x, mz - t.z);
+      if (d > STRANDED_SEARCH || d >= bestD || !field.isWater(mx, mz) || field.nearBridge(mx, mz, 3) || ctx.tidal?.noBridging(mx, mz)) continue;
+      const len = Math.max(1e-3, D.hypot(w.bx - w.ax, w.bz - w.az));
+      const half = SPAN_HALF + (w.half ?? CANAL_HALF) - CANAL_HALF;
+      const nx = -(w.bz - w.az) / len;
+      const nz = (w.bx - w.ax) / len;
+      let a = { x: mx + nx * half, z: mz + nz * half };
+      let b = { x: mx - nx * half, z: mz - nz * half };
+      // The near end on the engineer's own bank, the far one joined to home.
+      if (foot.connected(a, home)) [a, b] = [b, a];
+      if (!foot.connected(b, home) || field.isWater(a.x, a.z) || field.isWater(b.x, b.z) || !foot.terrainAllowsAt(a.x, a.z)) continue;
+      const ox = (a.x - mx) / half;
+      const oz = (a.z - mz) / half;
+      const stand = { x: a.x + ox * 1.5, z: a.z + oz * 1.5 };
+      if (!foot.terrainAllowsAt(stand.x, stand.z)) continue;
+      best = { kind: 'bridge', ax: a.x, az: a.z, bx: b.x, bz: b.z, x: mx, z: mz, standX: stand.x, standZ: stand.z, urgent: true };
+      bestD = d;
+    }
+    return best;
   }
 
   /** Where a side's boats come from: the open water by its dock's door, or null with no dock. */
@@ -1080,19 +1229,33 @@ export class Engineers {
       if (enemy === null) return null;
       goal = enemy;
     } else {
+      // A basin chosen for the dock: dig it first (see harbourPlan).
+      const plan = this.plans[side];
+      if (plan?.kind === 'basin' && plan.basin && !this.basins.has(side)) {
+        this.basins.add(side);
+        this.works.push(...plan.basin.slice(1));
+        return plan.basin[0];
+      }
+      // Dug: the dock goes on it, not on some other water dug toward home.
+      if (plan?.kind === 'basin' && this.basins.has(side)) return null;
       if (this.harbourJobs(world, ctx, side).some((j) => j.def.id === 'dock')) return null;
       goal = 'home';
     }
     const key = `${side}:${goal}`;
-    if (this.canalDone.has(key)) return null;
+    if (world.time < (this.canalDone.get(key) ?? -Infinity)) return null;
+    // Blocked toward an enemy: try again after a while (walls crumble, the fighting moves on).
+    const blocked = () => this.canalDone.set(key, goal === 'home' ? Infinity : world.time + CANAL_RETRY);
     let route = this.routes.get(key);
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const avoid: Point[] = [];
+    for (let attempt = 0; attempt < CANAL_REPLANS; attempt++) {
       if (!route) {
         const target = goal === 'home' ? field.baseSites[side] : field.baseSites[goal];
-        const reach = goal === 'home' ? target.radius + HARBOUR_REACH : Math.max(ctx.units.missileBoat.weapon.range * CANAL_REACH, target.radius + CANAL_KEEP_OFF);
-        const points = canalRoute(ctx, harbour, target, reach);
+        const reach = goal === 'home' ? target.radius + HARBOUR_REACH : canalReach(ctx, target);
+        const found = canalRoute(ctx, harbour, target, reach, avoid);
+        const points = found && found !== 'reached' ? found.points : null;
         if (!points) {
-          this.canalDone.add(key);
+          if (found === 'reached' || goal === 'home') this.canalDone.set(key, Infinity);
+          else blocked();
           // No water to dig from at all: dig a harbour basin by the base instead, and the dock goes on that.
           if (goal === 'home' && !this.basins.has(side)) {
             this.basins.add(side);
@@ -1122,27 +1285,34 @@ export class Engineers {
           const r = ctx.buildings.dock.radius + 2.5;
           this.berths[side] = { x: end.x + ux * r, z: end.z + uz * r, heading: D.atan2(uz, -ux) };
         }
-        this.canalDone.add(key);
+        this.canalDone.set(key, Infinity);
         return null;
       }
       let j = i + 1;
       while (j < pts.length - 1 && D.hypot(pts[j].x - pts[i].x, pts[j].z - pts[i].z) < CANAL_STEP) j++;
       const a = pts[i];
       const b = pts[j];
-      if (this.canDig(ctx, a, b)) {
+      const stuck = this.canDig(ctx, side, a, b);
+      if (!stuck) {
         route.next = j;
         return { kind: 'canal', side, ax: a.x, az: a.z, bx: b.x, bz: b.z, level: field.seaLevel, effort: 0, done: false, harbour: goal === 'home' };
       }
-      // Something's in the way now (a building, a cut-off): plan again once, from the water as it is.
+      // Something's in the way now (a building, a cut-off): plan again from the water as it is, round where it's stuck.
+      avoid.push(stuck);
       this.routes.delete(key);
       route = undefined;
     }
-    this.canalDone.add(key);
+    blocked();
     return null;
   }
 
-  /** Whether a canal stretch from a to b can still be dug: clear of buildings and bridges, and not cutting bases apart by land. */
-  private canDig(ctx: SimContext, a: Point, b: Point): boolean {
+  /**
+   * Whether a canal stretch from a to b can still be dug: clear of buildings
+   * and bridges (where it's dry: water by a dock's door is no matter), with
+   * somewhere to stand, and not cutting bases apart by land. Null if so,
+   * else where it's stuck.
+   */
+  private canDig(ctx: SimContext, side: number, a: Point, b: Point): Point | null {
     const { field } = ctx;
     const len = Math.max(1e-3, D.hypot(b.x - a.x, b.z - a.z));
     const ux = (b.x - a.x) / len;
@@ -1151,18 +1321,20 @@ export class Engineers {
       for (const off of [-CANAL_HALF, 0, CANAL_HALF]) {
         const x = a.x + ux * s - uz * off;
         const z = a.z + uz * s + ux * off;
-        if (!field.contains(x, z, 2) || field.nearBridge(x, z, 2) || builtOver(ctx, x, z, 0.8)) return false;
+        if (!field.contains(x, z, 2) || field.nearBridge(x, z, 2) || (!field.isWater(x, z) && builtOver(ctx, x, z, 0.8))) return { x, z };
       }
     }
-    if (!this.canalStand(ctx, { kind: 'canal', side: -1, ax: a.x, az: a.z, bx: b.x, bz: b.z, level: 0, effort: 0, done: true })) return false;
-    return landStaysLinked(ctx, a, b, CANAL_HALF + 0.7);
+    if (!this.canalStand(ctx, { kind: 'canal', side: -1, ax: a.x, az: a.z, bx: b.x, bz: b.z, level: 0, effort: 0, done: true }, side)) return b;
+    return landStaysLinked(ctx, a, b, CANAL_HALF + 0.7) ? null : b;
   }
 
   /**
-   * Tidewater's harbour basin, for a base with no boat-deep water to dig a
-   * canal from: one wide stretch dug out from near the base pad,
-   * on the lowest dry ground about it (behind the base, if it can), deep
-   * enough for a dock. Null if nowhere will take one.
+   * Tidewater's harbour basin, for a base whose water leads nowhere useful
+   * (see harbourPlan) or with no boat-deep water to dig a canal from: one
+   * wide stretch dug out from near the base pad, in front of the base
+   * toward the nearest enemy if it can (the canal carries on from there),
+   * on the lowest dry ground about it, deep enough for a dock. Null if
+   * nowhere will take one.
    */
   private planBasin(ctx: SimContext, side: number): Earthwork[] | null {
     const { field } = ctx;
@@ -1174,9 +1346,9 @@ export class Engineers {
     const candidates: { cx: number; cz: number; ux: number; uz: number; score: number }[] = [];
     for (const out of BASIN_OUT) {
       for (let k = 0; k < 16; k++) {
-        // Behind the base first, then round toward the front.
+        // In front of the base first, then round toward the back.
         const turn = (k % 2 === 0 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
-        const a = forward + Math.PI + turn;
+        const a = forward + turn;
         const ux = D.cos(a);
         const uz = -D.sin(a);
         const dist = home.radius + out;
@@ -1199,14 +1371,16 @@ export class Engineers {
             }
           }
         }
-        if (ok) candidates.push({ cx, cz, ux, uz, score: dig + Math.abs(turn) * 6 + out });
+        // Weighed as earth to move: the basin's own, and the canal on from its outer end toward the enemy.
+        const aim = enemy !== null ? D.hypot(field.baseSites[enemy].x - (cx + ux * half), field.baseSites[enemy].z - (cz + uz * half)) * BASIN_AIM : 0;
+        if (ok) candidates.push({ cx, cz, ux, uz, score: dig + aim + Math.abs(turn) * 6 + out });
       }
     }
     candidates.sort((a, b) => a.score - b.score);
     for (const { cx, cz, ux, uz } of candidates) {
       // One wide stretch, inner end to outer end, so the engineer stands out past the far end.
       const works: Earthwork[] = [{ kind: 'canal', side, ax: cx - ux * half, az: cz - uz * half, bx: cx + ux * half, bz: cz + uz * half, level: field.seaLevel, effort: 0, done: false, harbour: true, half: BASIN_HALF }];
-      if (works.some((w) => !this.canalStand(ctx, w))) continue;
+      if (works.some((w) => !this.canalStand(ctx, w, side))) continue;
       if (!landStaysLinked(ctx, { x: cx - ux * half, z: cz - uz * half }, { x: cx + ux * half, z: cz + uz * half }, wide + 0.7)) continue;
       return works;
     }
@@ -1833,14 +2007,15 @@ export class Engineers {
 
     // Only look for HQs when some side wants another engineer and may train one.
     let training = false;
-    for (let side = 0; side < this.open.length && !training; side++) training = this.engineers[side] < Math.min(most, this.open[side]) && world.time >= (this.trainAt[side] ?? 0);
+    const crewOf = (side: number) => (most > 0 && this.digging[side] ? most + CANAL_CREW : most);
+    for (let side = 0; side < this.open.length && !training; side++) training = this.engineers[side] < Math.min(crewOf(side), this.open[side]) && world.time >= (this.trainAt[side] ?? 0);
     if (training) {
       for (const hq of world.query(Building, Faction, Transform)) {
         const def = world.req(hq, Building).def;
         if (def.id !== 'hq' || world.has(hq, Construction)) continue;
         const side = world.req(hq, Faction).id;
         if (side < 0 || side >= ctx.sides.count) continue;
-        const wanted = Math.min(most, this.open[side] ?? 0);
+        const wanted = Math.min(crewOf(side), this.open[side] ?? 0);
         if ((this.engineers[side] ?? 0) >= wanted || world.time < (this.trainAt[side] ?? 0)) continue;
         this.trainAt[side] = world.time + TRAIN_EVERY;
         const t = world.req(hq, Transform);
@@ -2038,10 +2213,10 @@ export function dig(world: World, ctx: SimContext, w: Earthwork): boolean {
  * on the way is nearly free (a pond joined up), and buildings, bridges,
  * bases, outposts, the map's edge and high ground are out. It starts from
  * the water joined to `harbour`, or with none, from any pond or lake big
- * enough for a dock (see HARBOUR_WATER). Null if there's no way, or if the
- * water reaches already.
+ * enough for a dock (see HARBOUR_WATER). With the metres of dry ground on
+ * it; 'reached' if the water reaches already, null if there's no way.
  */
-function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach: number): Point[] | null {
+function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach: number, avoid: Point[] = []): { points: Point[]; dry: number } | 'reached' | null {
   const { field } = ctx;
   const naval = ctx.navs.for('naval');
   const { cols, rows, cellSize } = field.config;
@@ -2063,6 +2238,7 @@ function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach
   }
   for (const site of field.baseSites) markRound(field, out, site.x, site.z, site.radius + 2);
   for (const o of field.outpostSites) markRound(field, out, o.x, o.z, 8);
+  for (const p of avoid) markRound(field, out, p.x, p.z, CANAL_DETOUR);
   // The water it starts from.
   for (let k = 0; k < n; k++) {
     if (out[k]) continue;
@@ -2070,7 +2246,7 @@ function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach
     const z = cz(k);
     if (field.heightAt(x, z) > field.seaLevel - DOCK_DEPTH || !naval.terrainAllowsAt(x, z)) continue;
     if (harbour ? !naval.connected({ x, z }, harbour) : deepWaterArea(field, x, z, HARBOUR_WATER, sizes) < HARBOUR_WATER) continue;
-    if (D.hypot(target.x - x, target.z - z) <= reach) return null;
+    if (D.hypot(target.x - x, target.z - z) <= reach) return 'reached';
     cost[k] = 0;
     heap.push(k);
   }
@@ -2104,9 +2280,14 @@ function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach
   }
   if (end < 0) return null;
   const cells: number[] = [];
-  for (let k = end; k >= 0; k = from[k]) cells.push(k);
+  let dry = 0;
+  for (let k = end; k >= 0; k = from[k]) {
+    cells.push(k);
+    const p = from[k];
+    if (p >= 0 && !field.isWater(cx(k), cz(k))) dry += (k % cols !== p % cols && Math.floor(k / cols) !== Math.floor(p / cols) ? 1.414 : 1) * cellSize;
+  }
   cells.reverse();
-  return cells.map((k) => ({ x: cx(k), z: cz(k) }));
+  return { points: cells.map((k) => ({ x: cx(k), z: cz(k) })), dry };
 }
 
 /** Whether a building stands within about `radius` of a point (by the route grid's obstacle cells). */
