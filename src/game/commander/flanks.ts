@@ -27,12 +27,18 @@ const RESERVE_SHARE = 0.2;
 /** A reserve needs at least this much strength (about two tanks) to be worth holding. */
 const LEAST_RESERVE = 50;
 /** How far behind the front the reserve waits. */
-const RESERVE_BACK = 16;
+const RESERVE_BACK = 12;
+/** The waiting spot and the strike point only move once the fight has moved this far, so the reserve doesn't shuffle about. */
+const SPOT_SLACK = 8;
 /** How far round the front enemies count as meeting the push, and how much of them makes contact. */
 const CONTACT_RADIUS = 24;
 const CONTACT_LEAST = 40;
-/** Seconds (on a medium map) the push has to be in contact before the reserve goes in... */
-const COMMIT_DELAY = 20;
+/** Seconds the push has to be in contact before the reserve goes in (not scaled by map size: a fight takes as long to settle on any map)... */
+const COMMIT_DELAY = 12;
+/** ...and after this long in contact it goes in whatever the fight looks like: a reserve that never moves is a waste. */
+const COMMIT_MOST = 30;
+/** Contact counts as broken only after this many seconds without it (fights flicker in and out of reach of the front). */
+const CONTACT_LAPSE = 12;
 /** ...and it goes once the push has gained less than this (share of the way) since contact, or the enemy has this share of its army at the front. */
 const STALL_GAIN = 0.05;
 const COMMIT_SHARE = 0.5;
@@ -79,6 +85,8 @@ export interface Flank {
   /** When it was held back, when the push met the enemy (or null), and when the current stage began. */
   since: number;
   contactAt: number | null;
+  /** When the push last had the enemy in front of it. */
+  lastContact: number;
   contactProgress: number;
   stageAt: number;
   /** Where its squads are, on average. */
@@ -222,6 +230,7 @@ export class Flanks {
       strength,
       since: time,
       contactAt: null,
+      lastContact: -Infinity,
       contactProgress: 0,
       stageAt: time,
       fromX: x / units,
@@ -250,22 +259,25 @@ export class Flanks {
     if (f.stage === 'reserve') {
       if (!front) return false;
       const wait = waitingSpot(ctx, front);
-      f.x = wait.x;
-      f.z = wait.z;
-      if (!contact) {
-        f.contactAt = null;
-        return time - f.since < RESERVE_MOST * scale;
+      if (D.hypot(wait.x - f.x, wait.z - f.z) > SPOT_SLACK) {
+        f.x = wait.x;
+        f.z = wait.z;
       }
+      if (!contact) {
+        if (time - f.lastContact > CONTACT_LAPSE) f.contactAt = null;
+        return f.contactAt !== null || time - f.since < RESERVE_MOST * scale;
+      }
+      f.lastContact = time;
       if (f.contactAt === null) {
         f.contactAt = time;
         f.contactProgress = front.progress;
         return true;
       }
-      if (time - f.contactAt < COMMIT_DELAY * scale) return true;
+      if (time - f.contactAt < COMMIT_DELAY) return true;
       const stalled = front.progress - f.contactProgress < STALL_GAIN;
       const enemyArmy = ctx.sides.enemiesOf(f.side).reduce((sum, g) => sum + (ctx.commander.sides[g]?.ground ?? 0), 0);
       const committed = enemyArmy > 0 && contact.strength >= enemyArmy * COMMIT_SHARE;
-      if (!stalled && !committed) return true;
+      if (!stalled && !committed && time - f.contactAt < COMMIT_MOST) return true;
       this.swingOut(ctx, f, front, contact, committed, time);
       return true;
     }
@@ -278,7 +290,7 @@ export class Flanks {
     }
     if (f.stage === 'strike') {
       // Into the side of the fight as it moves (a raid keeps on for the base).
-      if (!f.raid && contact) {
+      if (!f.raid && contact && D.hypot(contact.x - f.strikeX, contact.z - f.strikeZ) > SPOT_SLACK) {
         f.strikeX = contact.x;
         f.strikeZ = contact.z;
       }

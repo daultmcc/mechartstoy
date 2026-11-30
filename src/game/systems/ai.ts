@@ -53,8 +53,10 @@ const HUNT_GUARD = 12;
 /** A squad on watch fights what comes within this of its post (or its raiders), and otherwise keeps to it. */
 const WATCH_LEASH = 16;
 /** A reserve waiting behind the push fights what comes this near it; swinging round a flank, only what's this close. */
-const RESERVE_LEASH = 14;
+const RESERVE_LEASH = 18;
 const FLANK_LEASH = 7;
+/** A reserve or a watch post that has stopped moves again only once its spot is this far off (see moveTo). */
+const HOLD_SLACK = 4;
 /**
  * Whether a squad is one of the `share` of squads that hold outposts (see
  * the outpostHold setting): fixed per squad, spread evenly by the golden ratio.
@@ -239,7 +241,7 @@ export function aiSystem(ctx: SimContext): System {
           const fighting = armed.target !== null && world.isAlive(armed.target) && near(world, armed.target, watch, WATCH_LEASH);
           if (!fighting) {
             const k = watch.kind === 'intercept' ? 0.3 : 0.5;
-            moveTo(mover, t, watch.x + ai.rallyOffsetX * k, watch.z + ai.rallyOffsetZ * k, watch.faceX, watch.faceZ);
+            moveTo(mover, t, watch.x + ai.rallyOffsetX * k, watch.z + ai.rallyOffsetZ * k, watch.faceX, watch.faceZ, HOLD_SLACK);
             continue;
           }
         }
@@ -266,7 +268,7 @@ export function aiSystem(ctx: SimContext): System {
           if (flank.stage === 'strike' ? !busy : !close) {
             const k = flank.stage === 'strike' ? 0.4 : 0.6;
             const face = flank.stage === 'reserve' ? { x: flank.strikeX, z: flank.strikeZ } : { x: flank.x, z: flank.z };
-            moveTo(mover, t, flank.x + ai.rallyOffsetX * k, flank.z + ai.rallyOffsetZ * k, face.x, face.z);
+            moveTo(mover, t, flank.x + ai.rallyOffsetX * k, flank.z + ai.rallyOffsetZ * k, face.x, face.z, HOLD_SLACK);
             continue;
           }
         }
@@ -783,10 +785,12 @@ function trenchPlace(manned: Map<Earthwork, Uint8Array>, trenches: Earthwork[], 
   return null;
 }
 
-function moveTo(mover: Mover, t: Transform, x: number, z: number, faceX: number, faceZ: number): void {
+function moveTo(mover: Mover, t: Transform, x: number, z: number, faceX: number, faceZ: number, slack = 2.5): void {
   mover.faceX = faceX;
   mover.faceZ = faceZ;
-  const close = D.hypot(x - t.x, z - t.z) < 2.5;
+  // With more slack, a unit that has stopped stays put till its spot moves a little further, so small shifts
+  // in where it's told to stand don't set it shuffling back and forth.
+  const close = D.hypot(x - t.x, z - t.z) < (mover.targetX === null ? slack : 2.5);
   mover.targetX = close ? null : x;
   mover.targetZ = close ? null : z;
 }
