@@ -1,5 +1,5 @@
 import { Entity, System, World } from '../../core/ecs';
-import { Armed, Building, Construction, Faction, Health, Hit, Mover, Rubble, Targetable, Transform, Unit } from '../components';
+import { Armed, Building, Construction, Faction, Health, Hit, Mover, NEUTRAL, Rubble, Targetable, Transform, Unit } from '../components';
 import { SimContext } from '../context';
 import { spawnSpot } from '../systems/production';
 import { spawnBuilding, spawnUnit } from '../spawn';
@@ -212,6 +212,17 @@ const CANAL_RETRY = 60;
 /** Ways round a blocked stretch tried before giving up for a while, and how wide a berth each blocked spot gets. */
 const CANAL_REPLANS = 4;
 const CANAL_DETOUR = 3;
+/**
+ * Tidewater knocks down town buildings in the way of its harbour basin or
+ * canal (a city round its base leaves nowhere else): what a stretch through
+ * a town lot costs over dry ground when planning the way (per cell), and a
+ * basin over one (in its earth to move, see planBasin). Razed lots count
+ * against it with the town as anything else razed would (see towns.ts).
+ */
+const TOWN_DIG = 8;
+const TOWN_BASIN = 40;
+/** Added to a basin's score for knocking down any town building at all: it goes over a town only when nothing else will take one. */
+const TOWN_LAST = 1e6;
 
 /** Legion's walls in front of its trench line: how far ahead of the line, and how far either side of its middle (the gap between is for its fire). */
 const LEGION_WALL_AHEAD = 5.5;
@@ -491,6 +502,8 @@ export class Engineers {
   private digging: boolean[] = [];
   /** Since when each engineer has been cut off from home by land (see strandedJob). */
   private stranded = new Map<Entity, number>();
+  /** Town buildings standing, as of the last update: what a canal may knock down (see TOWN_DIG). */
+  private lots: Lot[] = [];
   /** Engineers' bridges standing. */
   private spans: Span[] = [];
   /** Seconds put in on each bridge going up, by where it goes. */
@@ -602,6 +615,7 @@ export class Engineers {
     this.waits = new Array(n).fill(null);
     this.digging = new Array(n).fill(false);
     for (const e of this.stranded.keys()) if (!world.isAlive(e)) this.stranded.delete(e);
+    this.lots = townLots(world);
     while (this.lines.length < n) {
       this.lines.push(0);
       this.canalDug.push(0);
@@ -1090,7 +1104,8 @@ export class Engineers {
       const naval = ctx.navs.for('naval');
       const r = def.radius + 2.5;
       const cell = naval.nearestOpen(shore.x + D.cos(shore.heading) * r, shore.z - D.sin(shore.heading) * r, 4);
-      const route = cell ? canalRoute(ctx, naval.center(cell[0], cell[1]), target, reach) : null;
+      const from = cell ? naval.center(cell[0], cell[1]) : null;
+      const route = from ? (canalRoute(ctx, from, target, reach) ?? canalRoute(ctx, from, target, reach, [], this.lots)) : null;
       fromShore = route === 'reached' ? 0 : route ? route.dry : Infinity;
     }
     if (fromShore <= BASIN_WORTH) return choose({ kind: 'shore' });
@@ -1251,7 +1266,8 @@ export class Engineers {
       if (!route) {
         const target = goal === 'home' ? field.baseSites[side] : field.baseSites[goal];
         const reach = goal === 'home' ? target.radius + HARBOUR_REACH : canalReach(ctx, target);
-        const found = canalRoute(ctx, harbour, target, reach, avoid);
+        // Through a town only where there's no other way (its people take up arms over it).
+        const found = canalRoute(ctx, harbour, target, reach, avoid) ?? canalRoute(ctx, harbour, target, reach, avoid, this.lots);
         const points = found && found !== 'reached' ? found.points : null;
         if (!points) {
           if (found === 'reached' || goal === 'home') this.canalDone.set(key, Infinity);
@@ -1321,7 +1337,7 @@ export class Engineers {
       for (const off of [-CANAL_HALF, 0, CANAL_HALF]) {
         const x = a.x + ux * s - uz * off;
         const z = a.z + uz * s + ux * off;
-        if (!field.contains(x, z, 2) || field.nearBridge(x, z, 2) || (!field.isWater(x, z) && builtOver(ctx, x, z, 0.8))) return { x, z };
+        if (!field.contains(x, z, 2) || field.nearBridge(x, z, 2) || (!field.isWater(x, z) && builtOver(ctx, x, z, 0.8) && lotAt(this.lots, x, z, 0.8) === null)) return { x, z };
       }
     }
     if (!this.canalStand(ctx, { kind: 'canal', side: -1, ax: a.x, az: a.z, bx: b.x, bz: b.z, level: 0, effort: 0, done: true }, side)) return b;
@@ -1358,12 +1374,15 @@ export class Engineers {
         if (field.outpostSites.some((o) => D.hypot(o.x - cx, o.z - cz) < half + 10)) continue;
         let dig = 0;
         let ok = true;
-        // The basin and a margin round it for its banks.
+        // The basin and a margin round it for its banks (town buildings there come down, at a cost).
+        const razes = new Set<Lot>();
         for (let sAlong = -half - 3; sAlong <= half + 3 && ok; sAlong += 1) {
           for (let across = -wide - 3; across <= wide + 3 && ok; across += 1) {
             const x = cx + ux * sAlong - uz * across;
             const z = cz + uz * sAlong + ux * across;
-            if (!field.contains(x, z, 3) || field.nearBridge(x, z, 1) || builtOver(ctx, x, z, 0.5)) ok = false;
+            const lot = builtOver(ctx, x, z, 0.5) ? lotAt(this.lots, x, z, 0.5) : undefined;
+            if (lot) razes.add(lot);
+            if (!field.contains(x, z, 3) || field.nearBridge(x, z, 1) || lot === null) ok = false;
             else if (Math.abs(sAlong) <= half && Math.abs(across) <= wide) {
               const h = field.heightAt(x, z);
               if (h > field.seaLevel + CANAL_HIGHEST) ok = false;
@@ -1373,7 +1392,8 @@ export class Engineers {
         }
         // Weighed as earth to move: the basin's own, and the canal on from its outer end toward the enemy.
         const aim = enemy !== null ? D.hypot(field.baseSites[enemy].x - (cx + ux * half), field.baseSites[enemy].z - (cz + uz * half)) * BASIN_AIM : 0;
-        if (ok) candidates.push({ cx, cz, ux, uz, score: dig + aim + Math.abs(turn) * 6 + out });
+        // Over a town only where there's nowhere else.
+        if (ok) candidates.push({ cx, cz, ux, uz, score: dig + aim + Math.abs(turn) * 6 + out + razes.size * TOWN_BASIN + (razes.size > 0 ? TOWN_LAST : 0) });
       }
     }
     candidates.sort((a, b) => a.score - b.score);
@@ -1973,10 +1993,14 @@ export class Engineers {
           this.jobs.delete(e);
           continue;
         }
+        if (w.kind === 'canal' && w.effort === 0) razeLots(world, w);
         w.effort += dt;
         if (w.effort < DIG_PULSE) continue;
         w.effort -= DIG_PULSE;
-        if (!dig(world, ctx, w)) this.finish(ctx, w);
+        if (dig(world, ctx, w)) continue;
+        // Dug: its rubble cleared too (the buildings came down as it started).
+        if (w.kind === 'canal') razeLots(world, w);
+        this.finish(ctx, w);
         continue;
       }
       this.jobs.delete(e);
@@ -2216,7 +2240,7 @@ export function dig(world: World, ctx: SimContext, w: Earthwork): boolean {
  * enough for a dock (see HARBOUR_WATER). With the metres of dry ground on
  * it; 'reached' if the water reaches already, null if there's no way.
  */
-function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach: number, avoid: Point[] = []): { points: Point[]; dry: number } | 'reached' | null {
+function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach: number, avoid: Point[] = [], lots: Lot[] = []): { points: Point[]; dry: number } | 'reached' | null {
   const { field } = ctx;
   const naval = ctx.navs.for('naval');
   const { cols, rows, cellSize } = field.config;
@@ -2228,13 +2252,18 @@ function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach
   const from = new Int32Array(n).fill(-1);
   const heap = new Heap(cost);
   cost.fill(Infinity);
-  // Where digging can't go.
+  // Where digging can't go, and town lots it would knock down.
   const out = new Uint8Array(n);
+  const town = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
     const x = cx(k);
     const z = cz(k);
     const wet = naval.terrainAllowsAt(x, z);
-    if (!field.contains(x, z, 3) || field.nearBridge(x, z, 2) || (!wet && (field.heightAt(x, z) > field.seaLevel + CANAL_HIGHEST || builtOver(ctx, x, z, CANAL_HALF + 0.5)))) out[k] = 1;
+    if (!field.contains(x, z, 3) || field.nearBridge(x, z, 2) || (!wet && field.heightAt(x, z) > field.seaLevel + CANAL_HIGHEST)) out[k] = 1;
+    else if (!wet && builtOver(ctx, x, z, CANAL_HALF + 0.5)) {
+      if (lotAt(lots, x, z, CANAL_HALF + 0.5) === null) out[k] = 1;
+      else town[k] = 1;
+    }
   }
   for (const site of field.baseSites) markRound(field, out, site.x, site.z, site.radius + 2);
   for (const o of field.outpostSites) markRound(field, out, o.x, o.z, 8);
@@ -2270,7 +2299,7 @@ function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach
       const nx = cx(nk);
       const nz = cz(nk);
       const wet = field.isWater(nx, nz);
-      const dig = wet ? 0.15 : 1 + Math.max(0, field.heightAt(nx, nz) - field.seaLevel) * 0.8;
+      const dig = wet ? 0.15 : 1 + Math.max(0, field.heightAt(nx, nz) - field.seaLevel) * 0.8 + town[nk] * TOWN_DIG;
       const c = cost[k] + dig * step;
       if (c >= cost[nk]) continue;
       cost[nk] = c;
@@ -2291,6 +2320,61 @@ function canalRoute(ctx: SimContext, harbour: Point | null, target: Point, reach
 }
 
 /** Whether a building stands within about `radius` of a point (by the route grid's obstacle cells). */
+/** A town building: where, how big, and which. */
+interface Lot {
+  x: number;
+  z: number;
+  r: number;
+  e: Entity;
+}
+
+/** The town buildings (civilians', not a militia's or a side's) standing now. */
+function townLots(world: World): Lot[] {
+  const out: Lot[] = [];
+  for (const e of world.query(Building, Faction, Transform)) {
+    if (world.req(e, Faction).id !== NEUTRAL) continue;
+    const t = world.req(e, Transform);
+    out.push({ x: t.x, z: t.z, r: world.req(e, Building).def.radius, e });
+  }
+  return out;
+}
+
+/**
+ * Of a point that's built over (see builtOver), the town building that's
+ * there, if that's all it is, else null (a side's building, or nothing it
+ * can knock down).
+ */
+function lotAt(lots: Lot[], x: number, z: number, radius: number): Lot | null {
+  for (const l of lots) if (D.hypot(l.x - x, l.z - z) <= l.r + radius + 0.8) return l;
+  return null;
+}
+
+/**
+ * A canal stretch about to be dug knocks down the town buildings in its way,
+ * the side that's digging razing them, and clears their
+ * rubble: nothing's rebuilt in a canal.
+ */
+function razeLots(world: World, w: Earthwork): void {
+  // What stands in the channel (a building just off it keeps its bank).
+  const reach = (w.half ?? CANAL_HALF) + 1;
+  const a = { x: w.ax, z: w.az };
+  const b = { x: w.bx, z: w.bz };
+  const by: Hit = { source: 'engineer', faction: w.side };
+  for (const e of world.query(Building, Faction, Transform, Health)) {
+    if (world.req(e, Faction).id !== NEUTRAL) continue;
+    const t = world.req(e, Transform);
+    if (distanceToSegment(t.x, t.z, a, b) > reach + world.req(e, Building).def.radius) continue;
+    const h = world.req(e, Health);
+    h.lastHit = by;
+    h.hp = 0;
+  }
+  for (const e of world.query(Rubble, Transform)) {
+    if (world.req(e, Rubble).faction !== NEUTRAL) continue;
+    const t = world.req(e, Transform);
+    if (distanceToSegment(t.x, t.z, a, b) <= reach + world.req(e, Rubble).def.radius) world.destroy(e);
+  }
+}
+
 function builtOver(ctx: SimContext, x: number, z: number, radius: number): boolean {
   const nav = ctx.navs.land;
   const { occupied, cols } = nav.obstacles;
