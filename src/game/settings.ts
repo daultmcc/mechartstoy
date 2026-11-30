@@ -260,6 +260,8 @@ export interface BattleSettings {
     avoidance: boolean;
     /** Whether Commanders send fast squads to hunt down long-range guns shelling their side, round a flank if need be (see commander/hunts.ts). */
     hunts: boolean;
+    /** Whether Commanders guard what they leave behind: guards on the approaches raided lately, a picket, and squads sent to cut off raiders (see commander/watch.ts). */
+    watch: boolean;
     /**
      * Whether land armies' Commanders have their engineers bridge narrow water where a
      * bridge makes the way to the enemy or an outpost much shorter (see commander/shortcuts.ts).
@@ -388,6 +390,7 @@ export function defaultSettings(): BattleSettings {
       engineers: 2,
       avoidance: true,
       hunts: true,
+      watch: true,
       shortcuts: true,
     },
     units: defaultUnitTuning(),

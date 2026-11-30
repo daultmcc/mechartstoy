@@ -50,6 +50,8 @@ const TRENCH_RANK = 0.35;
 const REARGUARD_LEASH = 16;
 /** Hunters going for a gun stop to fight only what's within this of it. */
 const HUNT_GUARD = 12;
+/** A squad on watch fights what comes within this of its post (or its raiders), and otherwise keeps to it. */
+const WATCH_LEASH = 16;
 /**
  * Whether a squad is one of the `share` of squads that hold outposts (see
  * the outpostHold setting): fixed per squad, spread evenly by the golden ratio.
@@ -227,6 +229,17 @@ export function aiSystem(ctx: SimContext): System {
           }
         }
 
+        // On watch (see commander/watch.ts): a guard or picket holds its post, fighting what comes near it; an
+        // interception goes for the raiders. The flag and stances override it.
+        const watch = !post && ctx.orders[faction].stance === 'auto' && !ctx.orders[faction].rally ? ctx.commander.watch.forSquad(ai.squad) : undefined;
+        if (watch && watch.side === faction) {
+          const fighting = armed.target !== null && world.isAlive(armed.target) && near(world, armed.target, watch, WATCH_LEASH);
+          if (!fighting) {
+            const k = watch.kind === 'intercept' ? 0.3 : 0.5;
+            moveTo(mover, t, watch.x + ai.rallyOffsetX * k, watch.z + ai.rallyOffsetZ * k, watch.faceX, watch.faceZ);
+            continue;
+          }
+        }
         // Hunting a long-range gun (see commander/hunts.ts): round the flank point first without stopping to
         // fight, then at the gun, fighting only what's guarding it. The flag and stances override it.
         const hunt = !post && ctx.orders[faction].stance === 'auto' && !ctx.orders[faction].rally ? ctx.commander.hunts.forSquad(ai.squad) : undefined;
@@ -684,7 +697,7 @@ function clearAround(grid: NavGrid, x: number, z: number, room: number): boolean
 }
 
 /** Whether an entity is within `range` of an outpost's post. */
-function near(world: World, e: Entity, post: Outpost, range: number): boolean {
+function near(world: World, e: Entity, post: { x: number; z: number }, range: number): boolean {
   const t = world.req(e, Transform);
   return D.hypot(t.x - post.x, t.z - post.z) <= range;
 }
