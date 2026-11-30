@@ -85,6 +85,11 @@ const SPENT = 0.4;
 const INTERCEPTS_MOST = 2;
 /** What sees farthest, for finding who might have seen a raider. */
 const SIGHT_MOST = 30;
+/** Against boats: an interception is this many times the fleet near the raider, may go out at this share of what it needs... */
+const SHORE_MARGIN = 1;
+const SHORE_ENOUGH = 0.6;
+/** ...and may take this much more of the army than the watch's usual share. */
+const SHORE_EXTRA = 0.15;
 /** A gun needs this much reach to answer boats from the shore. */
 const SHORE_REACH = 12;
 
@@ -225,7 +230,7 @@ export class Watch {
           const raider = job.raider !== null && world.isAlive(job.raider) && world.has(job.raider, Unit) && world.has(job.raider, Targetable) && !world.has(job.raider, Wreck) ? job.raider : null;
           const rt = raider !== null ? world.req(raider, Transform) : null;
           const f = raider !== null ? world.get(raider, Faction)?.id ?? -1 : -1;
-          if (!rt || job.strength < job.launch * SPENT || time - job.since > INTERCEPT_TIMEOUT * scale || !this.threatening(world, ctx, side, rt.x, rt.z) || !this.raid(ctx, side, f, rt.x, rt.z)) {
+          if (!rt || job.strength < job.launch * SPENT || time - job.since > INTERCEPT_TIMEOUT * scale || !this.threatening(world, ctx, side, rt.x, rt.z) || (!job.water && !this.raid(ctx, side, f, rt.x, rt.z))) {
             // A raider killed: on to the next one straight away. Otherwise wait a little before trying again.
             if (rt) this.interceptAt[side] = time + INTERCEPT_COOLDOWN * scale;
             continue;
@@ -388,16 +393,21 @@ export class Watch {
       // Out in the middle or by its own lines, it's the front, not a raid.
       const own = ctx.field.baseSites[f.id];
       if (own && D.hypot(t.x - own.x, t.z - own.z) < D.hypot(t.x - base.x, t.z - base.z)) return;
-      if (!this.threatening(world, ctx, side, t.x, t.z) || !this.raid(ctx, side, f.id, t.x, t.z) || !this.seen(world, ctx, side, t.x, t.z)) return;
+      // Boats are always met from the shore, however many: the army can't step out onto the water to meet them, so
+      // it's guns that can reach them or nothing.
+      const water = mover.move === 'naval';
+      if (!this.threatening(world, ctx, side, t.x, t.z) || (!water && !this.raid(ctx, side, f.id, t.x, t.z)) || !this.seen(world, ctx, side, t.x, t.z)) return;
       // Sized by the body it's part of, not just what's right by it: a raid that's the tip of a bigger group is the bigger group.
-      const strength = Math.max(raidAt(world, ctx, side, t.x, t.z), ctx.commander.strength.near(ctx.commander.strength.ground, f.id, t.x, t.z, BODY_RADIUS));
-      if (!best || strength > best.strength) best = { raider: e, x: t.x, z: t.z, strength, water: mover.move === 'naval' };
+      const strength = water ? raidAt(world, ctx, side, t.x, t.z) : Math.max(raidAt(world, ctx, side, t.x, t.z), ctx.commander.strength.near(ctx.commander.strength.ground, f.id, t.x, t.z, BODY_RADIUS));
+      if (!best || strength > best.strength) best = { raider: e, x: t.x, z: t.z, strength, water };
     });
     if (!best) return 0;
     const raid: { raider: Entity; x: number; z: number; strength: number; water: boolean } = best;
     // An attack, not a raid: the whole army answers that.
-    if (raid.strength > army * RAID_MOST) return 0;
-    const need = Math.max(INTERCEPT_LEAST, raid.strength * INTERCEPT_MARGIN);
+    if (!raid.water && raid.strength > army * RAID_MOST) return 0;
+    // Guns on the shore have the better of boats that come close enough to shell the base, so less of a margin will
+    // do, and a fleet gets a bigger share of the army: nothing else can answer it.
+    const need = Math.max(INTERCEPT_LEAST, raid.strength * (raid.water ? SHORE_MARGIN : INTERCEPT_MARGIN));
     // The guard on that approach comes first (it's posted there for this), then the quickest free squads.
     const spot = raid.water ? shoreToward(ctx, raid.x, raid.z, base.x, base.z) : { x: raid.x, z: raid.z };
     const guards = jobs.filter((j) => j.side === side && j.kind === 'guard' && j.water === raid.water && j.sector === sectorOf(base, raid.x, raid.z));
@@ -410,7 +420,7 @@ export class Watch {
       for (const q of g.squads) picked.push(q);
       strength += g.strength;
     }
-    const spend = Math.max(0, budget);
+    const spend = Math.max(0, budget + (raid.water ? army * SHORE_EXTRA : 0));
     let spent = 0;
     for (const [q, s] of pool) {
       if (strength >= need) break;
@@ -419,7 +429,7 @@ export class Watch {
       strength += s.strength;
       spent += s.strength;
     }
-    if (strength < need) return 0;
+    if (strength < need * (raid.water ? SHORE_ENOUGH : 1)) return 0;
     // The guard goes with it (its post waits till it's back).
     for (const g of guards) jobs.splice(jobs.indexOf(g), 1);
     const pickedSet = new Set(picked);
