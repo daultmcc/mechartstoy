@@ -298,7 +298,7 @@ export class CampaignScreen {
 
   private legend(): HTMLElement {
     const p = el('p', { class: 'hint legend' });
-    p.textContent = 'Lines: land, rail (dashed), river (blue), sea (dotted). Borders: mountain wall (brown), hills (tan dashes), gorge (rust), dry plain (sand dots), forest (green), lakes (light blue dashes), shore (blue dots); the border an attack crosses sets the battlefield. Pips: development. ★ capital. Badges: armies (strength; S screening, E evading). Crossed swords: a battle this turn (orange where the province changed hands); click one in the report to pick it out. Hover a province or army for more.';
+    p.textContent = 'Lines: land, rail (dashed), river (blue), sea (dotted). Borders: mountain wall (thick brown), hills (thin brown), gorge (rust), dry plain (sand dots), forest (green), lakes (light blue dashes), shore (blue dots); the border an attack crosses sets the battlefield. Pips: development. ★ capital. Badges: armies (strength; S screening, E evading). Crossed swords: a battle this turn (orange where the province changed hands); click one in the report to pick it out. Hover a province or army for more.';
     return p;
   }
 

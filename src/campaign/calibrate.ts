@@ -1,5 +1,6 @@
 import * as D from '../core/dmath';
 import type { BattleRequest } from './province';
+import { groundOf, GROUNDS } from './borders';
 import { hashSeed, Rng } from '../core/rng';
 import { QUICK, quickCosts, QuickParams, weigh, winChance } from './quick';
 import type { BattleReport } from './report';
@@ -41,7 +42,7 @@ export function campaignRequest(n: number, map = 'strait'): BattleRequest {
 }
 
 /** What quick-resolve reads of a request, and no more (so a point stays small). */
-export type SlimRequest = Pick<BattleRequest, 'attackers' | 'defender' | 'reserve' | 'meeting' | 'turn'> & {
+export type SlimRequest = Pick<BattleRequest, 'attackers' | 'defender' | 'reserve' | 'meeting' | 'turn' | 'border'> & {
   province: Pick<BattleRequest['province'], 'development' | 'band' | 'owner' | 'capital'>;
   nations: Pick<BattleRequest['nations'][number], 'id' | 'doctrine' | 'techs'>[];
 };
@@ -56,6 +57,7 @@ export function slim(req: BattleRequest): SlimRequest {
     reserve: req.reserve,
     turn: req.turn,
     ...(req.meeting ? { meeting: true } : {}),
+    ...(req.border ? { border: req.border } : {}),
   };
 }
 
@@ -108,8 +110,10 @@ export function fitStart(p: QuickParams = QUICK): QuickParams {
   return q;
 }
 
-/** Battles a doctrine must turn up in before the fit gives it a number of its own. */
+/** Battles a doctrine must turn up in before the fit gives it a number of its own... */
 const DOCTRINE_SEEN = 40;
+/** ...and on one kind of ground before it gets a number for that ground. */
+const GROUND_SEEN = 25;
 
 const STEPS = Array.from({ length: 41 }, (_, i) => D.exp(((i - 20) / 20) * D.log(2)));
 
@@ -119,19 +123,33 @@ const STEPS = Array.from({ length: 41 }, (_, i) => D.exp(((i - 20) / 20) * D.log
  * hundred battles can't pin down eleven numbers alone). Coordinate ascent
  * over a grid of x0.5 to x2 per number.
  */
-export function fitQuick(points: CalibrationPoint[], start: QuickParams = fitStart(), rounds = 8, doctrines = true): { params: QuickParams; before: number; after: number; spread: Record<string, [number, number]> } {
+export function fitQuick(points: CalibrationPoint[], start: QuickParams = fitStart(), rounds = 8, doctrines = true, only?: (knob: string) => boolean): { params: QuickParams; before: number; after: number; spread: Record<string, [number, number]> } {
   const p: QuickParams = structuredClone(start);
-  // A knob per doctrine seen often enough to say something about (in at least DOCTRINE_SEEN battles).
+  // A knob per doctrine seen often enough to say something about (in at least DOCTRINE_SEEN battles),
+  // and per doctrine and ground (borders.ts) where it fought GROUND_SEEN battles on that ground.
   const seen = new Map<string, number>();
-  for (const pt of points) for (const d of new Set(pt.req.nations.map((n) => n.doctrine))) seen.set(d, (seen.get(d) ?? 0) + 1);
+  const onGround = new Map<string, number>();
+  for (const pt of points) {
+    const g = groundOf(pt.req.province.band, pt.req.border);
+    for (const d of new Set(pt.req.nations.map((n) => n.doctrine))) {
+      seen.set(d, (seen.get(d) ?? 0) + 1);
+      onGround.set(`${d}.${g}`, (onGround.get(`${d}.${g}`) ?? 0) + 1);
+    }
+  }
   p.doctrine = { ...(p.doctrine ?? {}) };
+  p.ground = structuredClone(p.ground ?? {});
   const knobs: Knob[] = [...KNOBS];
   if (doctrines)
     for (const [d, n] of [...seen].sort()) {
       if (n < DOCTRINE_SEEN) continue;
       p.doctrine[d] ??= 1;
       knobs.push({ name: `doctrine.${d}`, get: (q) => q.doctrine?.[d] ?? 1, set: (q, v) => ((q.doctrine ??= {})[d] = v), prior: 0.25 });
+      for (const g of GROUNDS) {
+        if ((onGround.get(`${d}.${g}`) ?? 0) < GROUND_SEEN) continue;
+        knobs.push({ name: `ground.${d}.${g}`, get: (q) => q.ground?.[d]?.[g] ?? 1, set: (q, v) => (((q.ground ??= {})[d] ??= {})[g] = v), prior: 0.5 });
+      }
     }
+  if (only) knobs.splice(0, knobs.length, ...knobs.filter((k) => only(k.name)));
   const first = structuredClone(p);
   const prior = (q: QuickParams) => knobs.reduce((t, k) => t - 0.5 * sq(D.log(k.get(q) / k.get(first)) / k.prior), 0);
   const score = (q: QuickParams) => logLikelihood(points, q) + prior(q);

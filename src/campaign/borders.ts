@@ -58,6 +58,12 @@ export const BORDERS: Record<BorderKind, BorderDef> = {
   hills: { way: 'through the hills', label: 'Hill country', blurb: 'Terraced hills and the odd crag, lakes in the valleys', ground: 'high', styles: ['terraces', 'rolling'], water: [0.3, 0.45], hills: 1.5, mountains: 0.15 },
 };
 
+/** The ground a battle is fought on: its border's, or without one (rolled provinces, old saves) its band's. */
+export function groundOf(band: TerrainBand, border?: BorderKind | null): Ground {
+  if (border) return BORDERS[border].ground;
+  return band === 'coast' ? 'wet' : band === 'desert' || band === 'scrap' || band === 'ruins' ? 'dry' : band === 'highland' ? 'high' : 'mixed';
+}
+
 export function isBorderKind(v: unknown): v is BorderKind {
   return typeof v === 'string' && v in BORDERS;
 }
@@ -97,10 +103,8 @@ export const TARGET_GROUND: Record<Ground, number> = { wet: 0.15, mixed: 0.35, d
 const FRONTIER_WEIGHT = 3;
 /** How much a nation's own doctrine leans the borders it starts on. */
 const HOME_LEAN = 1.5;
-/** At most this share of a nation's starting borders may be its own home ground (past the sea crossings it can't help)... */
+/** At most this share of a nation's starting borders may be its own home ground (past the sea crossings it can't help). */
 const HOME_CAP = 1 / 3;
-/** ...and a nation with less than this share of it leans harder that way, so no nation's borders are all its worst ground. */
-const HOME_FLOOR = 0.2;
 
 const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
@@ -126,8 +130,8 @@ export function assignBorders(map: Pick<CampaignMap, 'provinces' | 'links' | 'na
   const out = new Map<string, BorderKind>();
   const weight = new Map<Ground, number>(GROUNDS.map((g) => [g, 0]));
   let total = 0;
-  // Per nation: its starting borders, and how many of them are its home ground.
-  const homeCount = new Map<string, { home: number; all: number }>(map.nations.map((n) => [n.id, { home: 0, all: 0 }]));
+  // Per nation: its starting borders, by ground, and how many of them are its home ground.
+  const homeCount = new Map<string, { home: number; all: number; by: Record<Ground, number> }>(map.nations.map((n) => [n.id, { home: 0, all: 0, by: { wet: 0, mixed: 0, dry: 0, high: 0 } }]));
   const count = (a: string, b: string, kind: BorderKind) => {
     const w = frontier(a, b) ? FRONTIER_WEIGHT : 1;
     const g = BORDERS[kind].ground;
@@ -137,6 +141,7 @@ export function assignBorders(map: Pick<CampaignMap, 'provinces' | 'links' | 'na
     for (const id of [a, b]) {
       const n = homeCount.get(prov.get(id)!.nation)!;
       n.all++;
+      n.by[g]++;
       if (homeOf(id) === g) n.home++;
     }
   };
@@ -164,12 +169,13 @@ export function assignBorders(map: Pick<CampaignMap, 'provinces' | 'links' | 'na
       const g = BORDERS[k].ground;
       let w = w0;
       for (const id of [a, b]) {
+        const n = homeCount.get(prov.get(id)!.nation)!;
+        // Each nation's own frontier steers towards the mix too, so none starts ringed by one kind of ground.
+        if (isFront && n.all > 0) w *= Math.min(4, Math.max(0.2, (TARGET_GROUND[g] + 0.05) / (n.by[g] / n.all + 0.05)));
         if (homeOf(id) !== g) continue;
         w *= HOME_LEAN;
         // A nation already holding its share of home-ground borders gets no more of them.
-        const n = homeCount.get(prov.get(id)!.nation)!;
         if (isFront && (n.home + 1) / (n.all + 2) > HOME_CAP) w *= 0.05;
-        else if (isFront && n.home / (n.all + 1) < HOME_FLOOR) w *= 2.5;
       }
       const share = total > 0 ? weight.get(g)! / total : 0;
       w *= Math.min(6, Math.max(0.15, ((TARGET_GROUND[g] + 0.03) / (share + 0.03)) ** 2));
