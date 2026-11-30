@@ -272,6 +272,14 @@ export function aiSystem(ctx: SimContext): System {
             continue;
           }
         }
+        // Shelled by a boat it can't quite reach: a few steps to the water's edge to shoot back (see answerBoat).
+        if (!post && ctx.orders[faction].stance !== 'hold' && !armed.weapon.melee && armed.weapon.targets !== 'air' && mover.move !== 'naval' && !MOVE_RULES[mover.move].flies) {
+          const shore = answerBoat(world, ctx, e, armed, mover, t);
+          if (shore) {
+            moveTo(mover, t, shore.x, shore.z, shore.faceX, shore.faceZ);
+            continue;
+          }
+        }
         const melee = armed.weapon.melee;
         if (armed.target !== null && world.isAlive(armed.target) && (!post || near(world, armed.target, post, GUARD_LEASH))) {
           const tt = world.req(armed.target, Transform);
@@ -534,6 +542,52 @@ export function aiSystem(ctx: SimContext): System {
       }
     },
   };
+}
+
+/** A unit hit by a boat in the last this many seconds answers it (see answerBoat)... */
+const BOAT_MEMORY = 6;
+/** ...if a boat is within this of it, and it's no more than this many steps from having the boat in range. */
+const BOAT_REACH = 28;
+const BOAT_STEP = 9;
+
+/**
+ * A land unit being shelled by a boat just out of its reach goes to the water's edge, to where it has the boat
+ * in range, and shoots back (targeting picks the boat once it's in reach). Boats shell from just off the shore at
+ * the end of their range, so a tank a few steps back from the water would otherwise stand and take it. Not when
+ * it's already fighting something in range, or the boat is far out, or there's no dry ground near enough.
+ */
+function answerBoat(world: World, ctx: SimContext, e: Entity, armed: Armed, mover: Mover, t: Transform): { x: number; z: number; faceX: number; faceZ: number } | null {
+  const h = world.get(e, Health);
+  const by = h?.lastHit;
+  if (!h || !by || world.time - h.hurtAt > BOAT_MEMORY || ctx.units[by.source as keyof typeof ctx.units]?.move !== 'naval') return null;
+  if (armed.target !== null && world.isAlive(armed.target) && world.has(armed.target, Transform) && distanceToTarget(world, e, armed.target) <= effectiveRange(world, e, armed, armed.target)) return null;
+  // The nearest of that side's boats.
+  let boat: Entity | null = null;
+  let best = BOAT_REACH * BOAT_REACH;
+  ctx.grid.forEachNear(t.x, t.z, BOAT_REACH, (other, d2) => {
+    if (d2 >= best || world.get(other, Faction)?.id !== by.faction || world.get(other, Mover)?.move !== 'naval' || !world.has(other, Targetable)) return;
+    best = d2;
+    boat = other;
+  });
+  if (boat === null) return null;
+  const bt = world.req(boat as Entity, Transform);
+  const range = effectiveRange(world, e, armed, boat);
+  const d = D.hypot(bt.x - t.x, bt.z - t.z);
+  if (d <= range - 0.5) return null;
+  const step = d - (range - 1.5);
+  if (step > BOAT_STEP) return null;
+  // Toward the boat, back off the water onto dry ground it can stand on.
+  const nav = ctx.navs.for(mover.move);
+  const ux = (bt.x - t.x) / d;
+  const uz = (bt.z - t.z) / d;
+  for (let k = step; k >= 0; k -= 0.75) {
+    const x = t.x + ux * k;
+    const z = t.z + uz * k;
+    if (!nav.terrainAllowsAt(x, z) || ctx.field.isWater(x, z)) continue;
+    if (D.hypot(bt.x - x, bt.z - z) > range + 0.5) return null;
+    return { x, z, faceX: bt.x, faceZ: bt.z };
+  }
+  return null;
 }
 
 /** How close a plane gets to its target before it pulls through, and how far past it it flies before coming round. */

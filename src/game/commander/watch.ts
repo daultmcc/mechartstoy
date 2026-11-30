@@ -279,7 +279,7 @@ export class Watch {
     const now = new Array<number>(SECTORS * 2).fill(0);
     ctx.grid.forEachNear(base.x, base.z, base.radius + RAID_REACH, (e: Entity) => {
       const f = world.get(e, Faction);
-      if (!f || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
+      if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
       const mover = world.get(e, Mover);
       if (!mover || MOVE_RULES[mover.move].flies) return;
       const t = world.req(e, Transform);
@@ -311,8 +311,9 @@ export class Watch {
    * attack with a few squads while the rest of the army waits at home just feeds them in.
    */
   private raid(ctx: SimContext, side: number, enemy: number, x: number, z: number): boolean {
+    // Garrisons and the like (no side of their own) aren't anyone's push or raid.
     const picture = ctx.commander.sides[enemy];
-    if (!picture) return true;
+    if (enemy < 0 || !picture) return false;
     const body = ctx.commander.strength.near(ctx.commander.strength.ground, enemy, x, z, BODY_RADIUS);
     if (picture.ground > 0 && body >= picture.ground * BODY_SHARE) return false;
     if (picture.armyX !== null && picture.armyZ !== null) {
@@ -331,7 +332,7 @@ export class Watch {
     let head: { x: number; z: number; d: number } | null = null;
     ctx.grid.forEachNear(base.x, base.z, reach, (e: Entity) => {
       const f = world.get(e, Faction);
-      if (!f || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
+      if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
       const mover = world.get(e, Mover);
       if (!mover || MOVE_RULES[mover.move].flies || mover.move === 'naval') return;
       const t = world.req(e, Transform);
@@ -385,7 +386,7 @@ export class Watch {
     const looked = new Set<Entity>();
     ctx.grid.forEachNear(base.x, base.z, base.radius + INTERCEPT_REACH + 40, (e: Entity) => {
       const f = world.get(e, Faction);
-      if (!f || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard) || chased.has(e) || looked.has(e)) return;
+      if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard) || chased.has(e) || looked.has(e)) return;
       looked.add(e);
       const mover = world.get(e, Mover);
       if (!mover || MOVE_RULES[mover.move].flies) return;
@@ -528,7 +529,7 @@ function raidAt(world: World, ctx: SimContext, side: number, x: number, z: numbe
   let sum = 0;
   ctx.grid.forEachNear(x, z, RAID_RADIUS, (e: Entity) => {
     const f = world.get(e, Faction);
-    if (!f || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
+    if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
     const mover = world.get(e, Mover);
     if (mover && MOVE_RULES[mover.move].flies) return;
     sum += fightingStrength(world, e);
