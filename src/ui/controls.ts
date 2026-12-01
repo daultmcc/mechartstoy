@@ -73,6 +73,22 @@ function describeGoals(goals: readonly Goal[], name: (side: number) => string, f
         const n = g.hunt?.squads ?? 0;
         return `${n} ${n === 1 ? 'squad' : 'squads'} hunting a long-range gun${g.hunt?.flankX != null ? ' round its flank' : ''}`;
       }
+      case 'reserve': {
+        const n = g.from?.squads ?? 0;
+        return `${n} ${n === 1 ? 'squad' : 'squads'} held back in reserve`;
+      }
+      case 'flank': {
+        const n = g.from?.squads ?? 0;
+        return `Reserve of ${n} ${n === 1 ? 'squad' : 'squads'} ${g.from?.raid ? 'slipping round to hit the base' : 'swinging round the flank'}`;
+      }
+      case 'guard':
+        return `${force(g)} guarding an approach`;
+      case 'picket':
+        return 'A picket out on watch';
+      case 'intercept':
+        return `${g.from?.squads ?? 0} squads cutting off raiders`;
+      case 'charge':
+        return 'Charging';
       case 'defend':
         return 'Defending home';
       case 'mass':

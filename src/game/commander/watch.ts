@@ -1,6 +1,6 @@
 import { Entity, World } from '../../core/ecs';
 import { MOVE_RULES } from '../../world/moveClasses';
-import { Ai, Armed, Building, Faction, Guard, Health, Mover, Transform, Unit } from '../components';
+import { Ai, Armed, Building, Faction, Guard, Health, Mover, Targetable, Transform, Unit, Wreck } from '../components';
 import { SimContext } from '../context';
 import { fightingStrength } from '../offensive';
 import { MAP_SIZES } from '../settings';
@@ -59,6 +59,15 @@ const PICKET_UNITS = 3;
 const INTERCEPT_REACH = 30;
 /** ...and no further than this share of the way to the nearest enemy base (on a small map the middle is the front, not the approach). */
 const INTERCEPT_WAY = 0.4;
+/** Enemies within this of a raider count as the body it's part of... */
+const BODY_RADIUS = 40;
+/** ...and a body with this share of its side's ground army in it is that side's main push, not a raid: the whole army meets that together. */
+const BODY_SHARE = 0.2;
+/** Nor is it a raid with the enemy's main army (its middle) no more than this much further from the base than the raider: the push is right behind it. */
+const PUSH_BEHIND = 20;
+/** The army steps out to meet an attack this share of the way from its base to the attack's head, no nearer the base's edge than MEET_OUT. */
+const MEET_WAY = 0.55;
+const MEET_OUT = 6;
 /** Seconds (on a medium map) after an interception ends before the side sends another, so it doesn't flicker on and off. */
 const INTERCEPT_COOLDOWN = 12;
 const ASSET_REACH = 18;
@@ -76,6 +85,11 @@ const SPENT = 0.4;
 const INTERCEPTS_MOST = 2;
 /** What sees farthest, for finding who might have seen a raider. */
 const SIGHT_MOST = 30;
+/** Against boats: an interception is this many times the fleet near the raider, may go out at this share of what it needs... */
+const SHORE_MARGIN = 1;
+const SHORE_ENOUGH = 0.6;
+/** ...and may take this much more of the army than the watch's usual share. */
+const SHORE_EXTRA = 0.15;
 /** A gun needs this much reach to answer boats from the shore. */
 const SHORE_REACH = 12;
 
@@ -160,12 +174,23 @@ export class Watch {
   private nextId = 0;
   /** Per side, per approach (sector, and sector + SECTORS for water): the raids remembered there. */
   private raids: Raid[][] = [];
+  /** Per side, where its army at home should step out to meet an enemy push heading for its base, if one is (see meetPoint). */
+  private meets: ({ x: number; z: number; face: { x: number; z: number } } | null)[] = [];
   /** Per side, when it may next send an interception (see INTERCEPT_COOLDOWN). */
   private interceptAt: number[] = [];
 
   /** The watch job a squad is on, if any. */
   forSquad(squad: number): WatchJob | undefined {
     return this.bySquad.get(squad);
+  }
+
+  /**
+   * Where a side's army at home should form up to meet an enemy's main push coming at its base, before it gets
+   * there: out in front of the base toward the push's head, so the whole army meets it together instead of a few
+   * squads going out to it (that's a raid's answer) or everyone waiting till it's at the gates.
+   */
+  meetPoint(side: number): { x: number; z: number; face: { x: number; z: number } } | null {
+    return this.meets[side] ?? null;
   }
 
   /** How strong the raids remembered on each approach of a side's base are now (for tests and the panel). */
@@ -177,6 +202,7 @@ export class Watch {
   update(world: World, ctx: SimContext, busy: (squad: number) => boolean): void {
     if (!ctx.settings.armies.watch) {
       this.jobs = [];
+      this.meets = [];
       this.bySquad.clear();
       return;
     }
@@ -187,6 +213,7 @@ export class Watch {
     for (let side = 0; side < ctx.sides.count; side++) {
       if (ctx.sides.eliminated[side]) continue;
       this.remember(world, ctx, side, time);
+      this.meets[side] = ctx.offensive.attacking(side, time) ? null : this.meet(world, ctx, side);
       const orders = ctx.orders[side];
       // The flag, a stance and a recall to the base stand the watch down: everyone's needed elsewhere.
       if (orders.stance !== 'auto' || orders.rally !== null || ctx.sides.recalling[side]) continue;
@@ -199,10 +226,13 @@ export class Watch {
         job.strength = job.squads.reduce((sum, q) => sum + squads.get(q)!.strength, 0);
         if (job.squads.length === 0) continue;
         if (job.kind === 'intercept') {
-          const raider = job.raider !== null && world.isAlive(job.raider) && world.has(job.raider, Transform) ? job.raider : null;
+          // Once it's dead it's a wreck (same entity, still with a Transform): the job's done, not a hulk to stand guard on.
+          const raider = job.raider !== null && world.isAlive(job.raider) && world.has(job.raider, Unit) && world.has(job.raider, Targetable) && !world.has(job.raider, Wreck) ? job.raider : null;
           const rt = raider !== null ? world.req(raider, Transform) : null;
-          if (!rt || job.strength < job.launch * SPENT || time - job.since > INTERCEPT_TIMEOUT * scale || !this.threatening(world, ctx, side, rt.x, rt.z)) {
-            this.interceptAt[side] = time + INTERCEPT_COOLDOWN * scale;
+          const f = raider !== null ? world.get(raider, Faction)?.id ?? -1 : -1;
+          if (!rt || job.strength < job.launch * SPENT || time - job.since > INTERCEPT_TIMEOUT * scale || !this.threatening(world, ctx, side, rt.x, rt.z) || (!job.water && !this.raid(ctx, side, f, rt.x, rt.z))) {
+            // A raider killed: on to the next one straight away. Otherwise wait a little before trying again.
+            if (rt) this.interceptAt[side] = time + INTERCEPT_COOLDOWN * scale;
             continue;
           }
           const spot = job.water ? shoreToward(ctx, rt.x, rt.z, job.x, job.z) : { x: rt.x, z: rt.z };
@@ -249,7 +279,7 @@ export class Watch {
     const now = new Array<number>(SECTORS * 2).fill(0);
     ctx.grid.forEachNear(base.x, base.z, base.radius + RAID_REACH, (e: Entity) => {
       const f = world.get(e, Faction);
-      if (!f || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
+      if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
       const mover = world.get(e, Mover);
       if (!mover || MOVE_RULES[mover.move].flies) return;
       const t = world.req(e, Transform);
@@ -273,6 +303,49 @@ export class Watch {
       if (def && (def.deploys || (def.builds && ctx.commander.engineers.jobFor(e)))) near = true;
     });
     return near;
+  }
+
+  /**
+   * Whether enemies of side `enemy` at a point are a raid rather than its main push: not part of a body holding
+   * BODY_SHARE of its ground army, and not with its army's middle close behind them. Meeting the front of an
+   * attack with a few squads while the rest of the army waits at home just feeds them in.
+   */
+  private raid(ctx: SimContext, side: number, enemy: number, x: number, z: number): boolean {
+    // Garrisons and the like (no side of their own) aren't anyone's push or raid.
+    const picture = ctx.commander.sides[enemy];
+    if (enemy < 0 || !picture) return false;
+    const body = ctx.commander.strength.near(ctx.commander.strength.ground, enemy, x, z, BODY_RADIUS);
+    if (picture.ground > 0 && body >= picture.ground * BODY_SHARE) return false;
+    if (picture.armyX !== null && picture.armyZ !== null) {
+      const base = ctx.field.baseSites[side];
+      const raider = D.hypot(x - base.x, z - base.z);
+      const army = D.hypot(picture.armyX - base.x, picture.armyZ - base.z);
+      if (army < raider + PUSH_BEHIND) return false;
+    }
+    return true;
+  }
+
+  /** The nearest head of an enemy push (not a raid) on its way into this side's approaches, and where to meet it. */
+  private meet(world: World, ctx: SimContext, side: number): { x: number; z: number; face: { x: number; z: number } } | null {
+    const base = ctx.field.baseSites[side];
+    const reach = Math.min(base.radius + INTERCEPT_REACH, this.wayOut(ctx, side));
+    let head: { x: number; z: number; d: number } | null = null;
+    ctx.grid.forEachNear(base.x, base.z, reach, (e: Entity) => {
+      const f = world.get(e, Faction);
+      if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
+      const mover = world.get(e, Mover);
+      if (!mover || MOVE_RULES[mover.move].flies || mover.move === 'naval') return;
+      const t = world.req(e, Transform);
+      const d = D.hypot(t.x - base.x, t.z - base.z);
+      if (d >= reach || (head && d >= head.d) || this.raid(ctx, side, f.id, t.x, t.z)) return;
+      head = { x: t.x, z: t.z, d };
+    });
+    if (!head) return null;
+    const h: { x: number; z: number; d: number } = head;
+    const ux = (h.x - base.x) / Math.max(0.1, h.d);
+    const uz = (h.z - base.z) / Math.max(0.1, h.d);
+    const at = landAlong(ctx, base, ux, uz, Math.max(base.radius + MEET_OUT, h.d * MEET_WAY));
+    return at ? { x: at.x, z: at.z, face: { x: h.x, z: h.z } } : null;
   }
 
   /** How far out from a side's base its own approaches go: INTERCEPT_WAY of the way to the nearest enemy base. */
@@ -313,7 +386,7 @@ export class Watch {
     const looked = new Set<Entity>();
     ctx.grid.forEachNear(base.x, base.z, base.radius + INTERCEPT_REACH + 40, (e: Entity) => {
       const f = world.get(e, Faction);
-      if (!f || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard) || chased.has(e) || looked.has(e)) return;
+      if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard) || chased.has(e) || looked.has(e)) return;
       looked.add(e);
       const mover = world.get(e, Mover);
       if (!mover || MOVE_RULES[mover.move].flies) return;
@@ -321,15 +394,21 @@ export class Watch {
       // Out in the middle or by its own lines, it's the front, not a raid.
       const own = ctx.field.baseSites[f.id];
       if (own && D.hypot(t.x - own.x, t.z - own.z) < D.hypot(t.x - base.x, t.z - base.z)) return;
-      if (!this.threatening(world, ctx, side, t.x, t.z) || !this.seen(world, ctx, side, t.x, t.z)) return;
-      const strength = raidAt(world, ctx, side, t.x, t.z);
-      if (!best || strength > best.strength) best = { raider: e, x: t.x, z: t.z, strength, water: mover.move === 'naval' };
+      // Boats are always met from the shore, however many: the army can't step out onto the water to meet them, so
+      // it's guns that can reach them or nothing.
+      const water = mover.move === 'naval';
+      if (!this.threatening(world, ctx, side, t.x, t.z) || (!water && !this.raid(ctx, side, f.id, t.x, t.z)) || !this.seen(world, ctx, side, t.x, t.z)) return;
+      // Sized by the body it's part of, not just what's right by it: a raid that's the tip of a bigger group is the bigger group.
+      const strength = water ? raidAt(world, ctx, side, t.x, t.z) : Math.max(raidAt(world, ctx, side, t.x, t.z), ctx.commander.strength.near(ctx.commander.strength.ground, f.id, t.x, t.z, BODY_RADIUS));
+      if (!best || strength > best.strength) best = { raider: e, x: t.x, z: t.z, strength, water };
     });
     if (!best) return 0;
     const raid: { raider: Entity; x: number; z: number; strength: number; water: boolean } = best;
     // An attack, not a raid: the whole army answers that.
-    if (raid.strength > army * RAID_MOST) return 0;
-    const need = Math.max(INTERCEPT_LEAST, raid.strength * INTERCEPT_MARGIN);
+    if (!raid.water && raid.strength > army * RAID_MOST) return 0;
+    // Guns on the shore have the better of boats that come close enough to shell the base, so less of a margin will
+    // do, and a fleet gets a bigger share of the army: nothing else can answer it.
+    const need = Math.max(INTERCEPT_LEAST, raid.strength * (raid.water ? SHORE_MARGIN : INTERCEPT_MARGIN));
     // The guard on that approach comes first (it's posted there for this), then the quickest free squads.
     const spot = raid.water ? shoreToward(ctx, raid.x, raid.z, base.x, base.z) : { x: raid.x, z: raid.z };
     const guards = jobs.filter((j) => j.side === side && j.kind === 'guard' && j.water === raid.water && j.sector === sectorOf(base, raid.x, raid.z));
@@ -342,7 +421,7 @@ export class Watch {
       for (const q of g.squads) picked.push(q);
       strength += g.strength;
     }
-    const spend = Math.max(0, budget);
+    const spend = Math.max(0, budget + (raid.water ? army * SHORE_EXTRA : 0));
     let spent = 0;
     for (const [q, s] of pool) {
       if (strength >= need) break;
@@ -351,7 +430,7 @@ export class Watch {
       strength += s.strength;
       spent += s.strength;
     }
-    if (strength < need) return 0;
+    if (strength < need * (raid.water ? SHORE_ENOUGH : 1)) return 0;
     // The guard goes with it (its post waits till it's back).
     for (const g of guards) jobs.splice(jobs.indexOf(g), 1);
     const pickedSet = new Set(picked);
@@ -450,7 +529,7 @@ function raidAt(world: World, ctx: SimContext, side: number, x: number, z: numbe
   let sum = 0;
   ctx.grid.forEachNear(x, z, RAID_RADIUS, (e: Entity) => {
     const f = world.get(e, Faction);
-    if (!f || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
+    if (!f || f.id < 0 || !ctx.sides.hostile(side, f.id) || !world.has(e, Unit) || world.has(e, Guard)) return;
     const mover = world.get(e, Mover);
     if (mover && MOVE_RULES[mover.move].flies) return;
     sum += fightingStrength(world, e);

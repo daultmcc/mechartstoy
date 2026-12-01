@@ -12,6 +12,7 @@ import { JobKind, Roles } from './roles';
 import { TaskForce, TaskForces } from './taskForces';
 import { Hunt, Hunts } from './hunts';
 import { Watch } from './watch';
+import { Flanks } from './flanks';
 import { Charges } from './charges';
 import { shootsAir } from '../arsenal';
 
@@ -38,7 +39,7 @@ export interface UnitMix {
 }
 
 /** Team goals (push, defend, mass, regroup) and task force jobs (take or hold an outpost, see taskForces.ts). */
-export type GoalKind = 'push' | 'defend' | 'mass' | 'regroup' | 'take' | 'hold' | 'hunt' | 'charge';
+export type GoalKind = 'push' | 'defend' | 'mass' | 'regroup' | 'take' | 'hold' | 'hunt' | 'charge' | 'reserve' | 'flank' | 'guard' | 'picket' | 'intercept';
 
 /** Something a side means to do, and where. */
 export interface Goal {
@@ -55,6 +56,8 @@ export interface Goal {
   hunt?: { fromX: number; fromZ: number; squads: number; unit: string; flankX: number | null; flankZ: number | null };
   /** For a charge (see charges.ts): where the charging squad was when it was called. */
   charge?: { fromX: number; fromZ: number };
+  /** For a reserve, a flank ping, a watch post or an interception (see flanks.ts and watch.ts): where its squads are, how many, and for a flank the point round the side it swings by and whether it's going for the base. */
+  from?: { fromX: number; fromZ: number; squads: number; viaX?: number | null; viaZ?: number | null; raid?: boolean };
 }
 
 /** One side's picture of the battle. */
@@ -109,6 +112,8 @@ export class Commander {
   readonly hunts = new Hunts();
   /** Guards, pickets and interceptions against raiders (see watch.ts; worker only). */
   readonly watch = new Watch();
+  /** The reserve each attack holds back, and its swing round the side of the fight (see flanks.ts; worker only). */
+  readonly flanks = new Flanks();
   /** Melee squads sent charging at enemies just out of their sight (see charges.ts; worker only). */
   readonly charges = new Charges();
   /** Jobs that suit particular units: flak covering, artillery on high ground, escorts (worker only: the page doesn't need them). */
@@ -189,9 +194,11 @@ export class Commander {
       this.sides[f].needs = needsOf(this.sides[f]);
     }
     this.taskForces.update(world, ctx);
-    this.hunts.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined || this.watch.forSquad(q) !== undefined);
-    this.watch.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined || this.hunts.forSquad(q) !== undefined);
-    this.charges.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined || this.hunts.forSquad(q) !== undefined || this.watch.forSquad(q) !== undefined);
+    const force = (q: number) => this.taskForces.forSquad(q) !== undefined;
+    this.hunts.update(world, ctx, (q) => force(q) || this.watch.forSquad(q) !== undefined || this.flanks.forSquad(q) !== undefined);
+    this.watch.update(world, ctx, (q) => force(q) || this.hunts.forSquad(q) !== undefined || this.flanks.forSquad(q) !== undefined);
+    this.flanks.update(world, ctx, (q) => force(q) || this.hunts.forSquad(q) !== undefined || this.watch.forSquad(q) !== undefined);
+    this.charges.update(world, ctx, (q) => force(q) || this.hunts.forSquad(q) !== undefined || this.watch.forSquad(q) !== undefined || this.flanks.forSquad(q) !== undefined);
     this.roles.update(world, ctx, this.strength, this.taskForces);
     this.engineers.update(world, ctx);
     this.avoidance.update(world, ctx);
@@ -204,6 +211,18 @@ export class Commander {
         if (tf.side !== f) continue;
         const o = ctx.outposts[tf.outpost];
         side.goals.push({ kind: tf.kind, x: o.x, z: o.z, target: null, score: tf.launch > 0 ? tf.strength / tf.launch : 1, force: tf.id });
+      }
+      for (const fl of this.flanks.flanks) {
+        if (fl.side !== f) continue;
+        const kind: GoalKind = fl.stage === 'reserve' ? 'reserve' : 'flank';
+        const via = fl.stage === 'flank' ? { viaX: fl.viaX, viaZ: fl.viaZ } : {};
+        side.goals.push({ kind, x: fl.stage === 'reserve' ? fl.x : fl.strikeX, z: fl.stage === 'reserve' ? fl.z : fl.strikeZ, target: fl.target, score: fl.launch > 0 ? fl.strength / fl.launch : 1, from: { fromX: fl.fromX, fromZ: fl.fromZ, squads: fl.squads.length, raid: fl.raid, ...via } });
+      }
+      const meet = this.watch.meetPoint(f);
+      if (meet) side.goals.push({ kind: 'defend', x: meet.x, z: meet.z, target: null, score: 1 });
+      for (const j of this.watch.jobs) {
+        if (j.side !== f) continue;
+        side.goals.push({ kind: j.kind, x: j.x, z: j.z, target: null, score: j.launch > 0 ? j.strength / j.launch : 1, from: { fromX: j.fromX, fromZ: j.fromZ, squads: j.squads.length } });
       }
       for (const c of this.charges.charges) {
         if (c.side === f) side.goals.push({ kind: 'charge', x: c.x, z: c.z, target: null, score: 1, charge: { fromX: c.fromX, fromZ: c.fromZ } });

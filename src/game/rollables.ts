@@ -143,6 +143,7 @@ const build = (): Rollable[] => [
   flag('avoid', 'Squads avoid danger', (s) => s.armies.avoidance, (s, v) => (s.armies.avoidance = v)),
   flag('hunt', 'Gun hunts', (s) => s.armies.hunts, (s, v) => (s.armies.hunts = v)),
   flag('watch', 'Home guard', (s) => s.armies.watch, (s, v) => (s.armies.watch = v)),
+  flag('reserve', 'Reserve and flanks', (s) => s.armies.reserve, (s, v) => (s.armies.reserve = v)),
   flag('span', 'Bridge shortcuts', (s) => s.armies.shortcuts, (s, v) => (s.armies.shortcuts = v)),
   // The ramps of whichever mode the battle is in.
   range('rtide', 'Tide ramp', 'ramp', 0.05, (s) => s.armies.ramp[rampMode(s.mode)].tide, (s, v) => (s.armies.ramp[rampMode(s.mode)].tide = v)),

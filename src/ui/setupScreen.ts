@@ -74,6 +74,7 @@ const ROW_ROLL: Record<string, string> = {
   Squads: 'avoid',
   'Gun hunts': 'hunt',
   'Home guard': 'watch',
+  Reserve: 'reserve',
   Shortcuts: 'span',
   Outposts: 'outposts',
 };
@@ -1047,6 +1048,16 @@ export class SetupScreen {
     row(armies, 'Home guard', watchLabel);
     armies.append(el('p', { class: 'hint' }, 'Each Commander remembers which way raids have come at its base from and keeps a small guard posted there, even while the rest attacks, with a picket further out. Raiders it sees heading for its base, outposts, engineers or crawlers get cut off by the nearest squads, sized to beat them. On a shore, the guard is made of guns that can hit boats.'));
     this.sync.push(() => (watch.checked = this.settings.armies.watch));
+    const reserve = el('input', { type: 'checkbox', 'aria-label': 'Hold a reserve to flank with' });
+    reserve.addEventListener('change', () => {
+      this.settings.armies.reserve = reserve.checked;
+      this.changed();
+    });
+    const reserveLabel = el('label', { class: 'check' });
+    reserveLabel.append(reserve, document.createTextNode(' Hold a reserve to flank with'));
+    row(armies, 'Reserve', reserveLabel);
+    armies.append(el('p', { class: 'hint' }, 'An attacking Commander holds its quickest squads back behind the push. Once the push meets the enemy and stalls, or draws in most of the enemy’s army, the reserve swings round the side of the fight with less of the enemy on it and comes in on its flank, or slips past to hit the enemy’s base if it’s been left thin.'));
+    this.sync.push(() => (reserve.checked = this.settings.armies.reserve));
     const span = el('input', { type: 'checkbox', 'aria-label': 'Bridge shortcuts' });
     span.addEventListener('change', () => {
       this.settings.armies.shortcuts = span.checked;

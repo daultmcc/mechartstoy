@@ -52,6 +52,11 @@ const REARGUARD_LEASH = 16;
 const HUNT_GUARD = 12;
 /** A squad on watch fights what comes within this of its post (or its raiders), and otherwise keeps to it. */
 const WATCH_LEASH = 16;
+/** A reserve waiting behind the push fights what comes this near it; swinging round a flank, only what's this close. */
+const RESERVE_LEASH = 18;
+const FLANK_LEASH = 7;
+/** A reserve or a watch post that has stopped moves again only once its spot is this far off (see moveTo). */
+const HOLD_SLACK = 4;
 /**
  * Whether a squad is one of the `share` of squads that hold outposts (see
  * the outpostHold setting): fixed per squad, spread evenly by the golden ratio.
@@ -236,7 +241,7 @@ export function aiSystem(ctx: SimContext): System {
           const fighting = armed.target !== null && world.isAlive(armed.target) && near(world, armed.target, watch, WATCH_LEASH);
           if (!fighting) {
             const k = watch.kind === 'intercept' ? 0.3 : 0.5;
-            moveTo(mover, t, watch.x + ai.rallyOffsetX * k, watch.z + ai.rallyOffsetZ * k, watch.faceX, watch.faceZ);
+            moveTo(mover, t, watch.x + ai.rallyOffsetX * k, watch.z + ai.rallyOffsetZ * k, watch.faceX, watch.faceZ, HOLD_SLACK);
             continue;
           }
         }
@@ -251,6 +256,27 @@ export function aiSystem(ctx: SimContext): System {
           const onGuard = armed.target !== null && world.isAlive(armed.target) && D.hypot(world.req(armed.target, Transform).x - hunt.x, world.req(armed.target, Transform).z - hunt.z) < HUNT_GUARD;
           if (!onGuard) {
             moveTo(mover, t, hunt.x + ai.rallyOffsetX * 0.2, hunt.z + ai.rallyOffsetZ * 0.2, hunt.x, hunt.z);
+            continue;
+          }
+        }
+        // In the attack's reserve (see commander/flanks.ts): waiting behind the push, fighting only what comes near;
+        // swinging round the flank without stopping for long; then into the side of the fight.
+        const flank = !post && ctx.orders[faction].stance === 'auto' && !ctx.orders[faction].rally ? ctx.commander.flanks.forSquad(ai.squad) : undefined;
+        if (flank && flank.side === faction) {
+          const busy = armed.target !== null && world.isAlive(armed.target);
+          const close = busy && near(world, armed.target!, t, flank.stage === 'flank' ? FLANK_LEASH : RESERVE_LEASH);
+          if (flank.stage === 'strike' ? !busy : !close) {
+            const k = flank.stage === 'strike' ? 0.4 : 0.6;
+            const face = flank.stage === 'reserve' ? { x: flank.strikeX, z: flank.strikeZ } : { x: flank.x, z: flank.z };
+            moveTo(mover, t, flank.x + ai.rallyOffsetX * k, flank.z + ai.rallyOffsetZ * k, face.x, face.z, HOLD_SLACK);
+            continue;
+          }
+        }
+        // Shelled by a boat it can't quite reach: a few steps to the water's edge to shoot back (see answerBoat).
+        if (!post && ctx.orders[faction].stance !== 'hold' && !armed.weapon.melee && armed.weapon.targets !== 'air' && mover.move !== 'naval' && !MOVE_RULES[mover.move].flies) {
+          const shore = answerBoat(world, ctx, e, armed, mover, t);
+          if (shore) {
+            moveTo(mover, t, shore.x, shore.z, shore.faceX, shore.faceZ);
             continue;
           }
         }
@@ -406,7 +432,8 @@ export function aiSystem(ctx: SimContext): System {
             continue;
           }
           const home = ctx.field.baseSites[faction];
-          const defend = orders.rally ? null : ctx.sides.defencePoint(faction);
+          // Enemies at the base, or (see commander/watch.ts) an enemy push on its way in that the whole army steps out to meet.
+          const defend = orders.rally ? null : (ctx.sides.defencePoint(faction) ?? (orders.stance === 'auto' ? ctx.commander.watch.meetPoint(faction) : null));
           // King of the hill: a team holding the hill keeps its army round it between attacks.
           const hill = naval || orders.rally || defend ? null : hillOf(ctx);
           if (hill && ctx.sides.allied(hill.owner, faction)) {
@@ -515,6 +542,52 @@ export function aiSystem(ctx: SimContext): System {
       }
     },
   };
+}
+
+/** A unit hit by a boat in the last this many seconds answers it (see answerBoat)... */
+const BOAT_MEMORY = 6;
+/** ...if a boat is within this of it, and it's no more than this many steps from having the boat in range. */
+const BOAT_REACH = 28;
+const BOAT_STEP = 9;
+
+/**
+ * A land unit being shelled by a boat just out of its reach goes to the water's edge, to where it has the boat
+ * in range, and shoots back (targeting picks the boat once it's in reach). Boats shell from just off the shore at
+ * the end of their range, so a tank a few steps back from the water would otherwise stand and take it. Not when
+ * it's already fighting something in range, or the boat is far out, or there's no dry ground near enough.
+ */
+function answerBoat(world: World, ctx: SimContext, e: Entity, armed: Armed, mover: Mover, t: Transform): { x: number; z: number; faceX: number; faceZ: number } | null {
+  const h = world.get(e, Health);
+  const by = h?.lastHit;
+  if (!h || !by || world.time - h.hurtAt > BOAT_MEMORY || ctx.units[by.source as keyof typeof ctx.units]?.move !== 'naval') return null;
+  if (armed.target !== null && world.isAlive(armed.target) && world.has(armed.target, Transform) && distanceToTarget(world, e, armed.target) <= effectiveRange(world, e, armed, armed.target)) return null;
+  // The nearest of that side's boats.
+  let boat: Entity | null = null;
+  let best = BOAT_REACH * BOAT_REACH;
+  ctx.grid.forEachNear(t.x, t.z, BOAT_REACH, (other, d2) => {
+    if (d2 >= best || world.get(other, Faction)?.id !== by.faction || world.get(other, Mover)?.move !== 'naval' || !world.has(other, Targetable)) return;
+    best = d2;
+    boat = other;
+  });
+  if (boat === null) return null;
+  const bt = world.req(boat as Entity, Transform);
+  const range = effectiveRange(world, e, armed, boat);
+  const d = D.hypot(bt.x - t.x, bt.z - t.z);
+  if (d <= range - 0.5) return null;
+  const step = d - (range - 1.5);
+  if (step > BOAT_STEP) return null;
+  // Toward the boat, back off the water onto dry ground it can stand on.
+  const nav = ctx.navs.for(mover.move);
+  const ux = (bt.x - t.x) / d;
+  const uz = (bt.z - t.z) / d;
+  for (let k = step; k >= 0; k -= 0.75) {
+    const x = t.x + ux * k;
+    const z = t.z + uz * k;
+    if (!nav.terrainAllowsAt(x, z) || ctx.field.isWater(x, z)) continue;
+    if (D.hypot(bt.x - x, bt.z - z) > range + 0.5) return null;
+    return { x, z, faceX: bt.x, faceZ: bt.z };
+  }
+  return null;
 }
 
 /** How close a plane gets to its target before it pulls through, and how far past it it flies before coming round. */
@@ -767,10 +840,12 @@ function trenchPlace(manned: Map<Earthwork, Uint8Array>, trenches: Earthwork[], 
   return null;
 }
 
-function moveTo(mover: Mover, t: Transform, x: number, z: number, faceX: number, faceZ: number): void {
+function moveTo(mover: Mover, t: Transform, x: number, z: number, faceX: number, faceZ: number, slack = 2.5): void {
   mover.faceX = faceX;
   mover.faceZ = faceZ;
-  const close = D.hypot(x - t.x, z - t.z) < 2.5;
+  // With more slack, a unit that has stopped stays put till its spot moves a little further, so small shifts
+  // in where it's told to stand don't set it shuffling back and forth.
+  const close = D.hypot(x - t.x, z - t.z) < (mover.targetX === null ? slack : 2.5);
   mover.targetX = close ? null : x;
   mover.targetZ = close ? null : z;
 }

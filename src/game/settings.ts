@@ -262,6 +262,8 @@ export interface BattleSettings {
     hunts: boolean;
     /** Whether Commanders guard what they leave behind: guards on the approaches raided lately, a picket, and squads sent to cut off raiders (see commander/watch.ts). */
     watch: boolean;
+    /** Whether attacking Commanders hold back a reserve of quick squads and, once the push has met the enemy and stalled, send it round the thinner side of the fight, or past it at a base left thin (see commander/flanks.ts). */
+    reserve: boolean;
     /**
      * Whether land armies' Commanders have their engineers bridge narrow water where a
      * bridge makes the way to the enemy or an outpost much shorter (see commander/shortcuts.ts).
@@ -402,6 +404,7 @@ export function defaultSettings(): BattleSettings {
       avoidance: true,
       hunts: true,
       watch: true,
+      reserve: true,
       shortcuts: true,
     },
     units: defaultUnitTuning(),

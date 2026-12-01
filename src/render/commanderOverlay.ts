@@ -4,6 +4,7 @@ import { PlaceKind } from '../game/commander/places';
 import { Game } from '../game/game';
 import { Battlefield } from '../world/battlefield';
 import { factionColors } from './models';
+import * as D from '../core/dmath';
 
 /** Ribbon width of a plan arrow, and how far apart its points follow the ground. */
 const ARROW_WIDTH = 0.9;
@@ -126,6 +127,28 @@ export class CommanderOverlay {
             if (g) this.add(g, color, 0.85);
           }
           this.add(marker(field, goal.x, goal.z, 2), color, 0.85);
+          continue;
+        }
+        // A reserve waiting behind the push: a ring where it waits. A flank ping: from the reserve, round the
+        // flank point, into the fight (or on to the base). A watch post: a ring, with an arrow out to it while
+        // its squads are on the way; an interception: from its squads to the raid.
+        if (goal.from) {
+          const r = goal.from;
+          if (goal.kind === 'reserve' || goal.kind === 'guard' || goal.kind === 'picket') {
+            this.add(marker(field, goal.x, goal.z, goal.kind === 'picket' ? 1.6 : 3), color, goal.kind === 'reserve' ? 0.55 : 0.75);
+            if (D.hypot(r.fromX - goal.x, r.fromZ - goal.z) > 8) {
+              const g = arrow(field, r.fromX, r.fromZ, goal.x, goal.z);
+              if (g) this.add(g, color, 0.4);
+            }
+            continue;
+          }
+          const via = r.viaX != null && r.viaZ != null ? { x: r.viaX, z: r.viaZ } : null;
+          const legs = via ? [[r.fromX, r.fromZ, via.x, via.z], [via.x, via.z, goal.x, goal.z]] : [[r.fromX, r.fromZ, goal.x, goal.z]];
+          for (const [ax, az, bx, bz] of legs) {
+            const g = arrow(field, ax, az, bx, bz);
+            if (g) this.add(g, color, 0.9);
+          }
+          if (goal.kind === 'intercept' || r.raid) this.add(marker(field, goal.x, goal.z, 2.4), color, 0.9);
           continue;
         }
         // A charge: from the melee squad to what it's charging.
