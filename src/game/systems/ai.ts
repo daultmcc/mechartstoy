@@ -380,6 +380,12 @@ export function aiSystem(ctx: SimContext): System {
             } else patrol(mover, t, o, ai.squad, world.time, ai.rallyOffsetX * 0.3, ai.rallyOffsetZ * 0.3);
             continue;
           }
+          // Guarding a mobile factory on the move or an engineer out past the front (see commander/roles.ts).
+          if (job?.kind === 'escort' && job.lead !== null && world.isAlive(job.lead)) {
+            const lt = world.req(job.lead, Transform);
+            moveTo(mover, t, lt.x + job.x, lt.z + job.z, lt.x + job.x * 3, lt.z + job.z * 3);
+            continue;
+          }
           // Flak covering something of ours, or artillery waiting on high ground (see commander/roles.ts).
           if (job && (job.kind === 'cover' || job.kind === 'overwatch')) {
             const face = target >= 0 ? ctx.field.baseSites[target] : job;

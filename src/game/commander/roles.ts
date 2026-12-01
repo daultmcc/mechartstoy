@@ -40,6 +40,16 @@ const ESCORTS = 3;
 /** How far round the super unit its escorts keep. */
 const ESCORT_RING = 5;
 
+/** Vehicles that stay round each mobile factory on the move (a Nomad crawler driving to its next camp). */
+const FACTORY_ESCORTS = 2;
+/** Vehicles that guard each engineer at work out past the front, and most a side sends to engineers in all. */
+const ENGINEER_ESCORTS = 1;
+const ENGINEER_ESCORTS_MOST = 4;
+/** An engineer is out past the front when it's this far from its base and from its army. */
+const OUT_PAST = 22;
+/** How far round a mobile factory or an engineer its guards keep. */
+const GUARD_RING = 4;
+
 /** 'build' jobs are the engineers' (see engineers.ts); the rest are handed out here. */
 export type JobKind = 'cover' | 'overwatch' | 'escort' | 'build';
 
@@ -88,6 +98,9 @@ export class Roles {
     const artillery: Entity[][] = sides.teams.map(() => []);
     const vehicles: Entity[][] = sides.teams.map(() => []);
     const supers: Entity[][] = sides.teams.map(() => []);
+    // What needs guarding besides the super unit: mobile factories on the move and engineers at work.
+    const factories: Entity[][] = sides.teams.map(() => []);
+    const engineers: Entity[][] = sides.teams.map(() => []);
     for (const e of world.query(Ai, Unit, Faction, Transform, Mover)) {
       if (world.has(e, Guard)) continue;
       const side = world.req(e, Faction).id;
@@ -97,6 +110,15 @@ export class Roles {
       if (def.category === 'super') {
         // Escorts can't follow a Dreadnought out onto the water.
         if (!flies && world.req(e, Mover).move !== 'naval') supers[side].push(e);
+        continue;
+      }
+      // A crawler on the move is a factory to guard, not a guard; an engineer is the engineers' to direct.
+      if (def.deploys) {
+        factories[side].push(e);
+        continue;
+      }
+      if (def.builds) {
+        if (ctx.commander.engineers.jobFor(e)) engineers[side].push(e);
         continue;
       }
       // Squads on a task force do its job.
@@ -136,17 +158,32 @@ export class Roles {
         if (spot) for (const e of artillery[side]) this.give(side, e, { kind: 'overwatch', x: spot.x, z: spot.z, lead: null });
       }
 
-      // Escort: on an attack, the nearest vehicles stay round each super unit.
-      if (attacking) {
-        const free = new Set(vehicles[side]);
-        for (const lead of supers[side]) {
+      // Escort: on an attack, the nearest vehicles stay round each super unit; at any time (unless the base
+      // needs everyone), a couple stay round each mobile factory on the move and one round each engineer at
+      // work out past the front, who'd otherwise be picked off alone.
+      const free = new Set(vehicles[side]);
+      const escort = (lead: Entity, count: number, ring: number) => {
+        const lt = world.req(lead, Transform);
+        const near = [...free].sort((a, b) => dist(world, a, lt) - dist(world, b, lt) || a - b).slice(0, count);
+        near.forEach((e, i) => {
+          free.delete(e);
+          const angle = (i / count) * Math.PI * 2 + 0.5;
+          this.give(side, e, { kind: 'escort', x: D.cos(angle) * ring, z: D.sin(angle) * ring, lead });
+        });
+      };
+      if (attacking) for (const lead of supers[side]) escort(lead, ESCORTS, ESCORT_RING);
+      if (home) {
+        for (const lead of factories[side]) if (world.req(lead, Mover).targetX !== null) escort(lead, FACTORY_ESCORTS, GUARD_RING);
+        const base = ctx.field.baseSites[side];
+        const picture = ctx.commander.sides[side];
+        let sent = 0;
+        for (const lead of engineers[side]) {
+          if (sent >= ENGINEER_ESCORTS_MOST) break;
           const lt = world.req(lead, Transform);
-          const near = [...free].sort((a, b) => dist(world, a, lt) - dist(world, b, lt) || a - b).slice(0, ESCORTS);
-          near.forEach((e, i) => {
-            free.delete(e);
-            const angle = (i / ESCORTS) * Math.PI * 2;
-            this.give(side, e, { kind: 'escort', x: D.cos(angle) * ESCORT_RING, z: D.sin(angle) * ESCORT_RING, lead });
-          });
+          if (D.hypot(lt.x - base.x, lt.z - base.z) < base.radius + OUT_PAST) continue;
+          if (picture.armyX !== null && picture.armyZ !== null && D.hypot(lt.x - picture.armyX, lt.z - picture.armyZ) < OUT_PAST) continue;
+          escort(lead, ENGINEER_ESCORTS, GUARD_RING);
+          sent += ENGINEER_ESCORTS;
         }
       }
     }
