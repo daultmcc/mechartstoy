@@ -11,6 +11,7 @@ import { Avoidance, ThreatMap } from './threats';
 import { JobKind, Roles } from './roles';
 import { TaskForce, TaskForces } from './taskForces';
 import { Hunt, Hunts } from './hunts';
+import { Watch } from './watch';
 import { Charges } from './charges';
 import { shootsAir } from '../arsenal';
 
@@ -106,6 +107,8 @@ export class Commander {
   readonly taskForces = new TaskForces();
   /** Squads sent to kill long-range guns shelling their side (see hunts.ts). */
   readonly hunts = new Hunts();
+  /** Guards, pickets and interceptions against raiders (see watch.ts; worker only). */
+  readonly watch = new Watch();
   /** Melee squads sent charging at enemies just out of their sight (see charges.ts; worker only). */
   readonly charges = new Charges();
   /** Jobs that suit particular units: flak covering, artillery on high ground, escorts (worker only: the page doesn't need them). */
@@ -186,8 +189,9 @@ export class Commander {
       this.sides[f].needs = needsOf(this.sides[f]);
     }
     this.taskForces.update(world, ctx);
-    this.hunts.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined);
-    this.charges.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined || this.hunts.forSquad(q) !== undefined);
+    this.hunts.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined || this.watch.forSquad(q) !== undefined);
+    this.watch.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined || this.hunts.forSquad(q) !== undefined);
+    this.charges.update(world, ctx, (q) => this.taskForces.forSquad(q) !== undefined || this.hunts.forSquad(q) !== undefined || this.watch.forSquad(q) !== undefined);
     this.roles.update(world, ctx, this.strength, this.taskForces);
     this.engineers.update(world, ctx);
     this.avoidance.update(world, ctx);

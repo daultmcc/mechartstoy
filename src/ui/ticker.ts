@@ -103,6 +103,10 @@ export class Ticker {
       if (!e.done && this.speak(e.faction, 'hunt', { unit: name })) return;
       this.say([this.side(e.faction), e.done ? ` hunted down a ${name}` : ` sends squads to hunt a ${name}`, this.direction(e.x, e.z, ' in the ')]);
     });
+    events.on('intercept', (e) => {
+      if (this.game !== game || e.faction < 0 || e.faction >= this.factions.length) return;
+      this.say([this.side(e.faction), e.water ? ' sends guns to the shore against boats' : ' sends squads to cut off raiders', this.direction(e.x, e.z, ' in the ')]);
+    });
     events.on('span', (e) => {
       if (this.game !== game || e.faction < 0 || e.faction >= this.factions.length || !e.down) return;
       this.say([this.side(e.faction), `'s bridge came down`, this.direction(e.x, e.z, ' in the ')]);

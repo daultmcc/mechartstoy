@@ -111,6 +111,8 @@ export type GameEvents = {
   repair: { faction: number; x: number; y: number; z: number };
   /** A side's Commander sent squads to hunt a long-range gun shelling it, or they killed it (`done`; see commander/hunts.ts). */
   hunt: { faction: number; x: number; z: number; unit: string; done: boolean };
+  /** A side sends squads to meet raiders heading for something of its (see commander/watch.ts). */
+  intercept: { faction: number; x: number; z: number; water: boolean };
   /** Engineers threw a temporary bridge across water, or it came down (`down`; see commander/engineers.ts). */
   span: { faction: number; x: number; z: number; down: boolean };
   /** A town's people took up arms against a side that razed too much of it (see towns.ts). */

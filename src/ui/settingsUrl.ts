@@ -84,6 +84,7 @@ export function settingsToParams(s: BattleSettings): URLSearchParams {
   if (s.armies.superGate !== d.armies.superGate) p.set('sgate', s.armies.superGate ? '1' : '0');
   if (s.armies.avoidance !== d.armies.avoidance) p.set('avoid', s.armies.avoidance ? '1' : '0');
   if (s.armies.hunts !== d.armies.hunts) p.set('hunt', s.armies.hunts ? '1' : '0');
+  if (s.armies.watch !== d.armies.watch) p.set('watch', s.armies.watch ? '1' : '0');
   if (s.armies.shortcuts !== d.armies.shortcuts) p.set('span', s.armies.shortcuts ? '1' : '0');
   if (s.map.size !== d.map.size) p.set('size', s.map.size);
   if (s.map.biome !== d.map.biome) p.set('biome', s.map.biome);
@@ -170,6 +171,8 @@ export function applyParams(s: BattleSettings, p: URLSearchParams): void {
   if (avoid === '0' || avoid === '1') s.armies.avoidance = avoid === '1';
   const hunt = p.get('hunt');
   if (hunt === '0' || hunt === '1') s.armies.hunts = hunt === '1';
+  const watch = p.get('watch');
+  if (watch === '0' || watch === '1') s.armies.watch = watch === '1';
   const span = p.get('span');
   if (span === '0' || span === '1') s.armies.shortcuts = span === '1';
   const size = p.get('size');

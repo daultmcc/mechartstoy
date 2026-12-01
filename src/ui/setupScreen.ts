@@ -73,6 +73,7 @@ const ROW_ROLL: Record<string, string> = {
   Attacks: 'timing',
   Squads: 'avoid',
   'Gun hunts': 'hunt',
+  'Home guard': 'watch',
   Shortcuts: 'span',
   Outposts: 'outposts',
 };
@@ -1036,6 +1037,16 @@ export class SetupScreen {
     row(armies, 'Gun hunts', huntLabel);
     armies.append(el('p', { class: 'hint' }, 'A howitzer or rocket truck shelling a side from far behind the enemy’s lines gets hunted: the Commander sends its fastest squads to kill it, swinging round a flank first if the enemy’s army is in the way.'));
     this.sync.push(() => (hunt.checked = this.settings.armies.hunts));
+    const watch = el('input', { type: 'checkbox', 'aria-label': 'Guard against raiders' });
+    watch.addEventListener('change', () => {
+      this.settings.armies.watch = watch.checked;
+      this.changed();
+    });
+    const watchLabel = el('label', { class: 'check' });
+    watchLabel.append(watch, document.createTextNode(' Guard against raiders'));
+    row(armies, 'Home guard', watchLabel);
+    armies.append(el('p', { class: 'hint' }, 'Each Commander remembers which way raids have come at its base from and keeps a small guard posted there, even while the rest attacks, with a picket further out. Raiders it sees heading for its base, outposts, engineers or crawlers get cut off by the nearest squads, sized to beat them. On a shore, the guard is made of guns that can hit boats.'));
+    this.sync.push(() => (watch.checked = this.settings.armies.watch));
     const span = el('input', { type: 'checkbox', 'aria-label': 'Bridge shortcuts' });
     span.addEventListener('change', () => {
       this.settings.armies.shortcuts = span.checked;
