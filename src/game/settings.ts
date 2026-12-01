@@ -272,6 +272,16 @@ export interface BattleSettings {
     siegeLimit?: number;
     /** Safety time limit, minutes (0 or missing is none): at it, the stronger army by the battle picture wins. */
     timeLimit?: number;
+    /**
+     * How much the strength each side brings (FactionSettings.strength) shows on the
+     * field, 0 (missing) to 1: with every side bringing some, each side's production,
+     * unit caps and opening army are scaled by its strength over the battle's average
+     * (geometric), to this power, within WEIGH_MOST either way, in place of the team
+     * boost (evenTeams). So at 1 an army twice the other's fields about twice as much,
+     * which wins every time. Off in the sandbox; the battle generator sets it (see
+     * campaign/generator.ts STAKE_WEIGH).
+     */
+    weigh?: number;
   };
   units: Record<UnitId, UnitTuning>;
   /** Two or more sides, up to MAX_FACTIONS. */
@@ -356,6 +366,7 @@ export const LIMITS = {
   heat: { min: 0, max: 1 },
   siegeLimit: { min: 0, max: 240 },
   timeLimit: { min: 0, max: 240 },
+  weigh: { min: 0, max: 2 },
 } as const;
 
 function defaultUnitTuning(): Record<UnitId, UnitTuning> {

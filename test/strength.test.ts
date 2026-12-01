@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { Faction, Health, Leaving, Rearguard, Transform, Unit } from '../src/game/components';
 import { Game } from '../src/game/game';
 import { unitCost, withdraw } from '../src/game/pools';
+import { stakeWeights, WEIGH_MOST } from '../src/game/sides';
+import { capFor } from '../src/game/caps';
 import { BattleSettings, defaultSettings } from '../src/game/settings';
 import { settingsFromParams, settingsToParams } from '../src/ui/settingsUrl';
 
@@ -110,6 +112,34 @@ describe('strength and withdrawal', () => {
     expect(back.factions[0].strength).toBeUndefined();
     expect(back.armies.siegeLimit).toBe(40);
     expect(back.armies.timeLimit).toBe(60);
+    s.armies.weigh = 0.75;
+    expect(settingsFromParams(new URLSearchParams(settingsToParams(s).toString())).armies.weigh).toBe(0.75);
     expect(settingsFromParams(new URLSearchParams('pool1=-3&pool2=junk')).factions.every((f) => f.strength === undefined)).toBe(true);
   });
+
+  it("weigh each side's army by the strength it brings, within bounds, in place of the team boost", () => {
+    expect(stakeWeights([3, 3], 1)).toEqual([1, 1]);
+    expect(stakeWeights([3, undefined], 1)).toBeNull();
+    expect(stakeWeights([3, 6], 0)).toBeNull();
+    const [a, b] = stakeWeights([6, 3], 1)!;
+    expect(a / b).toBeCloseTo(2, 5);
+    expect(a * b).toBeCloseTo(1, 5);
+    const [d, x, y] = stakeWeights([4, 3, 3], 1)!;
+    expect((x + y) / d).toBeCloseTo(6 / 4, 5);
+    const [big, small] = stakeWeights([20, 1], 1)!;
+    expect(big).toBe(WEIGH_MOST);
+    expect(small).toBe(1 / WEIGH_MOST);
+
+    // On the field: bigger caps and opening for the bigger army, its pool still counted in ordinary armies.
+    const stakes = (weigh: number) => settings((s) => ((s.factions[0].strength = 6), (s.factions[1].strength = 3), (s.armies.weigh = weigh)));
+    const weighed = new Game(7, { settings: stakes(1) });
+    const plain = new Game(7, { settings: stakes(0) });
+    expect(capFor(weighed.ctx, 0, 'infantry')).toBeGreaterThan(capFor(plain.ctx, 0, 'infantry'));
+    expect(capFor(weighed.ctx, 1, 'infantry')).toBeLessThan(capFor(plain.ctx, 1, 'infantry'));
+    weighed.step(1 / 30);
+    plain.step(1 / 30);
+    const army = (g: Game, f: number) => g.ctx.pools!.armies[f];
+    expect(army(weighed, 0) / army(plain, 0)).toBeCloseTo(1, 1);
+    expect(unitsOf(weighed, 0).length).toBeGreaterThan(unitsOf(weighed, 1).length);
+  }, 60_000);
 });

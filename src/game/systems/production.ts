@@ -163,9 +163,10 @@ export function productionSystem(ctx: SimContext): System {
         const share = air > 0 ? airShare(ctx, world.req(e, Building).def.id, producer.table, faction) : 0;
         const lift = 1 + air * share;
         const rate = armies.production * strength * band * tide(world.time, ctx.sides.phase[faction], ctx.tide, ctx.escalation.tide) * ctx.god.production(faction, world.time);
-        producer.timer -= dt * rate * lift;
+        const dry = ctx.pools ? ctx.pools.buildRate(ctx, faction) : 1;
+        producer.timer -= dt * rate * lift * dry;
         if (producer.flagship !== undefined && producer.flagshipTimer !== undefined) {
-          producer.flagshipTimer -= dt * rate * (share >= 1 ? lift : 1);
+          producer.flagshipTimer -= dt * rate * dry * (share >= 1 ? lift : 1);
           if (producer.flagshipTimer <= 0) launchFlagship(world, ctx, e, producer, faction, flagships);
         }
         if (producer.timer > 0) continue;
