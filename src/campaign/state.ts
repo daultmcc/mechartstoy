@@ -1,3 +1,4 @@
+import type { DoctrineId } from '../game/doctrines';
 import { hashSeed, Rng } from '../core/rng';
 import type { MapEdge } from '../game/baseTiers';
 import { CAMPAIGN_MAPS } from './maps';
@@ -26,6 +27,8 @@ export interface CampaignProvince extends Province {
   y: number;
   /** The development it rebuilds towards after a battle: what it started the campaign with. */
   home: Development;
+  /** The nation it started the campaign in: its home ground stays with the land, whoever holds it. Unset on older saves (then the holder's). */
+  homeNation?: string;
 }
 
 export interface Link {
@@ -181,6 +184,7 @@ export function newCampaign(mapId: string, seed: string, settings: Partial<Campa
     x: p.x,
     y: p.y,
     home: p.development,
+    homeNation: p.nation,
   }));
   const links: Link[] = map.links.map(([a, b, kind, border]) => {
     const k = border ?? fixedBorder(kind);
@@ -312,7 +316,7 @@ export function battleRequest(c: Campaign, target: string, attackers: { army: Ar
   // The ground is the border the first attacker comes over.
   const border = attackers.length ? borderBetween(c, attackers[0].from, target) : null;
   return {
-    province: toProvince(p),
+    province: toProvince(p, p.homeNation ? c.nations.find((n) => n.id === p.homeNation)?.doctrine : undefined),
     nations: c.nations.filter((n) => involved.has(n.id)).map(toNation),
     turn: c.turn,
     attackers: attackers.map((a) => toBattle(a.army, a.from)),
@@ -324,8 +328,8 @@ export function battleRequest(c: Campaign, target: string, attackers: { army: Ar
 }
 
 /** The generator's view of a province (the campaign's extra fields left off). */
-function toProvince(p: CampaignProvince): Province {
-  return { id: p.id, name: p.name, seed: p.seed, band: p.band, features: [...p.features], development: p.development, owner: p.owner, capital: p.capital, memory: structuredClone(p.memory) };
+function toProvince(p: CampaignProvince, homeland?: DoctrineId): Province {
+  return { id: p.id, name: p.name, seed: p.seed, band: p.band, features: [...p.features], development: p.development, owner: p.owner, capital: p.capital, ...(homeland ? { homeland } : {}), memory: structuredClone(p.memory) };
 }
 
 function toNation(n: NationState): Nation {

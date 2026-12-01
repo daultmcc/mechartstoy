@@ -60,6 +60,8 @@ export interface Province {
   owner: string;
   /** The nation's capital: a battle here is a siege. */
   capital: boolean;
+  /** The doctrine of the nation whose homeland it was at the start, which shaped the land (its home ground); unset = the holder's. */
+  homeland?: DoctrineId;
   memory: ProvinceMemory;
 }
 

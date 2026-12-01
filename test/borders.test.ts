@@ -95,6 +95,30 @@ describe('campaign borders', () => {
     expect(generateBattle(request('coast')).settings.map.water).toBe(0.95);
   });
 
+  it('leave home ground with the land: a captured province does not flood for Tidewater', () => {
+    const c = newCampaign('strait', 'alpha');
+    const army = c.armies.find((a) => a.nation === 'cobalt')!;
+    const tealHome = c.provinces.find((p) => p.owner === 'teal' && !p.capital)!;
+    const inland = c.provinces.find((p) => p.owner === 'crimson' && !p.capital)!;
+    const from = (id: string) => c.links.find((l) => (l.a === id || l.b === id) && l.kind !== 'sea')!;
+    const ask = (id: string) => {
+      const l = from(id);
+      return battleRequest(c, id, [{ army, from: l.a === id ? l.b : l.a }]);
+    };
+    // Tidewater takes a Crimson province: its home ground does not come with it.
+    inland.owner = 'teal';
+    expect(ask(inland.id).province.homeland).toBe('raiders');
+    const taken = generateBattle(ask(inland.id)).settings.map.water;
+    inland.owner = 'crimson';
+    expect(generateBattle(ask(inland.id)).settings.map.water).toBe(taken);
+    // A Tidewater homeland stays Tidewater ground whoever holds it.
+    tealHome.owner = 'crimson';
+    expect(ask(tealHome.id).province.homeland).toBe('tidewater');
+    const lost = generateBattle(ask(tealHome.id)).settings.map.water;
+    tealHome.owner = 'teal';
+    expect(generateBattle(ask(tealHome.id)).settings.map.water).toBe(lost);
+  });
+
   it('come with the request: the border the first attacker crosses', () => {
     const c = newCampaign('strait', 'alpha');
     const army = c.armies.find((a) => a.nation === 'cobalt')!;

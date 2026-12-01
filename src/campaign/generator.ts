@@ -60,7 +60,7 @@ const BANDS: Record<TerrainBand, { biomes: BiomeId[]; styles: TerrainStyle[]; wa
 /** Styles an open border keeps from the band (none of the sheer or sea ones). */
 const GENTLE: ReadonlySet<TerrainStyle> = new Set<TerrainStyle>(['rolling', 'river', 'terraces', 'flats', 'craters', 'coast']);
 
-/** Home ground: how each doctrine that has a preference nudges the land it defends. */
+/** Home ground: how each doctrine that has a preference shaped the land of its homeland (a province's starting nation; the defender's when unknown). */
 const HOME_GROUND: Partial<Record<DoctrineId, { water?: number; hills?: number; forest?: number }>> = {
   tidewater: { water: 0.25 },
   leviathan: { water: 0.25 },
@@ -146,7 +146,8 @@ export function generateBattle(req: BattleRequest): GeneratedBattle {
     s.map.mountains = border.mountains ?? 0;
     s.map.cliffs = border.cliffs ?? 0;
   }
-  const home = HOME_GROUND[defenderNation.doctrine];
+  // The land keeps its homeland's character whoever holds it: a captured province doesn't flood for its new owner.
+  const home = HOME_GROUND[province.homeland ?? defenderNation.doctrine];
   if (home) {
     // (Rounded, so the link carries them exactly.) Over a border, home ground stays inside what the border allows: no sea in a dry gorge.
     const water = clamp01(s.map.water + (home.water ?? 0));
