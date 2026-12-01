@@ -217,7 +217,7 @@ const CANONICAL: Record<Exclude<DoctrineId, 'bastionSpider'>, DoctrineDef> = {
     id: 'tidewater',
     name: 'Tidewater',
     blurb: 'Hovers and boats. Tanks with some Skimmer hover tanks and amphibious transports, and missile boats from a dock on the coast (a hover pad if its base has none). Its engineers add the missing hover pad or dock and dig canals that carry the boats further inland. Weaker on dry maps. Super units: the Hover Fortress from its mech bay, and the Dreadnought battleship from its dock.',
-    caps: { infantry: 0.8, vehicle: 1.45 },
+    caps: { infantry: 0.8, vehicle: 1.3 },
     production: {
       factory: {
         table: [
@@ -226,8 +226,9 @@ const CANONICAL: Record<Exclude<DoctrineId, 'bastionSpider'>, DoctrineDef> = {
           { unit: 'skimmer', weight: 1.5, count: 1 },
           { unit: 'scout', weight: 0.8, count: 1 },
         ],
-        // Its vehicles come one at a time rather than in pairs of skimmers, so the factory works faster.
-        interval: 10.5,
+        // Its vehicles come one at a time rather than in pairs of skimmers, so the factory works faster
+        // (but not so fast as the land doctrines': its canals and boats carry more of the fight).
+        interval: 14,
       },
       // Boats launch from the dock's door into the water, and only boats: skimmers come from a hover pad,
       // which engineers put up in a base that has a dock (see commander/engineers.ts).

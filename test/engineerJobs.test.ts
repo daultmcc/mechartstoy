@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dig, Earthwork, layGround } from '../src/game/commander/engineers';
 import { PICTURE_INTERVAL } from '../src/game/commander/commander';
-import { Ai, Ammo, Armed, Building, Faction, Health, Transform } from '../src/game/components';
+import { Ai, Ammo, Armed, Building, Faction, Health, Transform, Unit } from '../src/game/components';
 import { Game } from '../src/game/game';
 import { defaultSettings } from '../src/game/settings';
 import { spawnUnit } from '../src/game/spawn';
@@ -48,6 +48,33 @@ describe('Tidewater harbour', () => {
     expect(docked).toBe(true);
     expect(game.ctx.commander.engineers.works.some((w) => w.side === 0 && w.kind === 'canal' && w.harbour)).toBe(true);
   }, 120000);
+
+  it('on a dry map digs its basin out toward the enemy and carries a canal on, its diggers never cut off from home', () => {
+    const s = defaultSettings();
+    s.factions[0].doctrine = 'tidewater';
+    s.factions[1].doctrine = 'armour';
+    const game = new Game(7, { settings: s });
+    const { world, ctx } = game;
+    const home = ctx.field.baseSites[0];
+    const foe = ctx.field.baseSites[1];
+    const eng = ctx.commander.engineers;
+    let cutOff = 0;
+    for (let t = 0; t < 360; t += 5) {
+      run(game, 5);
+      for (const e of world.query(Unit, Faction, Transform)) {
+        if (world.req(e, Faction).id !== 0 || !world.req(e, Unit).def.builds) continue;
+        if (!ctx.navs.for('foot').connected(world.req(e, Transform), home)) cutOff += 5;
+      }
+    }
+    const basin = eng.works.find((w) => w.side === 0 && w.kind === 'canal' && w.half !== undefined)!;
+    expect(basin).toBeDefined();
+    // Its outer end nearer the enemy than the base's middle is.
+    expect(Math.hypot(basin.bx - foe.x, basin.bz - foe.z)).toBeLessThan(Math.hypot(home.x - foe.x, home.z - foe.z));
+    // The basin is dug (the canal on from it waits for a lull, and early on stops out in the middle of the map).
+    expect(eng.canalOf(0)).toBeGreaterThanOrEqual(3);
+    // An engineer may be shoved across for a moment, not stranded.
+    expect(cutOff).toBeLessThanOrEqual(15);
+  }, 240000);
 
   it('sends its engineer to the dock before the walls, however near the walls are', () => {
     const s = defaultSettings();
