@@ -185,11 +185,19 @@ const HARBOUR_WATER = 20;
 /**
  * A canal toward the enemy stops once its end is this share of a missile
  * boat's range from the enemy base's middle (its HQ in reach), but no
- * closer than CANAL_KEEP_OFF outside the base's pad: nobody digs under the
- * enemy's guns.
+ * closer than its keep-off outside the base's pad: nobody digs under the
+ * enemy's guns. The keep-off closes in over a long battle: early on the
+ * canal stops out in the middle of the map (CANAL_KEEP_OFF_EARLY, its
+ * boats in reach of the fighting but not of the enemy base), and from
+ * CANAL_SIEGE_FROM it creeps on until, by CANAL_SIEGE_BY, its boats can
+ * shell the base's outskirts (CANAL_KEEP_OFF). Tidewater's navy is a
+ * siege for the long game, not a blitz.
  */
 const CANAL_REACH = 0.85;
 const CANAL_KEEP_OFF = 18;
+const CANAL_KEEP_OFF_EARLY = 40;
+const CANAL_SIEGE_FROM = 600;
+const CANAL_SIEGE_BY = 1200;
 /** Seconds between looks for a shore while the water hasn't changed (buildings may have). */
 const SHORE_RECHECK = 20;
 
@@ -292,8 +300,10 @@ export function canalBudget(time: number): number {
 }
 
 /** How near an enemy base a canal toward it has to get: its HQ in a missile boat's reach, not under its guns. */
-function canalReach(ctx: SimContext, target: { radius: number }): number {
-  return Math.max(ctx.units.missileBoat.weapon.range * CANAL_REACH, target.radius + CANAL_KEEP_OFF);
+function canalReach(ctx: SimContext, target: { radius: number }, time: number): number {
+  const siege = Math.max(0, Math.min(1, (time - CANAL_SIEGE_FROM) / (CANAL_SIEGE_BY - CANAL_SIEGE_FROM)));
+  const keepOff = CANAL_KEEP_OFF_EARLY + (CANAL_KEEP_OFF - CANAL_KEEP_OFF_EARLY) * siege;
+  return Math.max(ctx.units.missileBoat.weapon.range * CANAL_REACH, target.radius + keepOff);
 }
 
 function spansMost(ctx: SimContext, side: number): number {
@@ -1097,7 +1107,7 @@ export class Engineers {
     const choose = (plan: { kind: 'shore' | 'basin'; basin?: Earthwork[] }) => (this.plans[side] = plan);
     if (enemy === null) return choose({ kind: 'shore' });
     const target = field.baseSites[enemy];
-    const reach = canalReach(ctx, target);
+    const reach = canalReach(ctx, target, 0);
     const shore = findShore(field, home, def.radius, fits, DOCK_SEARCH, HARBOUR_WATER);
     let fromShore = Infinity;
     if (shore) {
@@ -1265,12 +1275,14 @@ export class Engineers {
     for (let attempt = 0; attempt < CANAL_REPLANS; attempt++) {
       if (!route) {
         const target = goal === 'home' ? field.baseSites[side] : field.baseSites[goal];
-        const reach = goal === 'home' ? target.radius + HARBOUR_REACH : canalReach(ctx, target);
+        const reach = goal === 'home' ? target.radius + HARBOUR_REACH : canalReach(ctx, target, world.time);
         // Through a town only where there's no other way (its people take up arms over it).
         const found = canalRoute(ctx, harbour, target, reach, avoid) ?? canalRoute(ctx, harbour, target, reach, avoid, this.lots);
         const points = found && found !== 'reached' ? found.points : null;
         if (!points) {
-          if (found === 'reached' || goal === 'home') this.canalDone.set(key, Infinity);
+          // There already (for now: the siege closes in later, see canalReach).
+          if (goal === 'home') this.canalDone.set(key, Infinity);
+          else if (found === 'reached') this.canalDone.set(key, world.time + CANAL_RETRY);
           else blocked();
           // No water to dig from at all: dig a harbour basin by the base instead, and the dock goes on that.
           if (goal === 'home' && !this.basins.has(side)) {
@@ -1300,8 +1312,12 @@ export class Engineers {
           const uz = (end.z - prev.z) / d;
           const r = ctx.buildings.dock.radius + 2.5;
           this.berths[side] = { x: end.x + ux * r, z: end.z + uz * r, heading: D.atan2(uz, -ux) };
+          this.canalDone.set(key, Infinity);
+        } else {
+          // Dug as far as it goes for now: plan on from its end once the siege lets it go nearer.
+          this.routes.delete(key);
+          this.canalDone.set(key, world.time + CANAL_RETRY);
         }
-        this.canalDone.set(key, Infinity);
         return null;
       }
       let j = i + 1;

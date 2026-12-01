@@ -70,8 +70,8 @@ describe('Tidewater harbour', () => {
     expect(basin).toBeDefined();
     // Its outer end nearer the enemy than the base's middle is.
     expect(Math.hypot(basin.bx - foe.x, basin.bz - foe.z)).toBeLessThan(Math.hypot(home.x - foe.x, home.z - foe.z));
-    // The basin, and the canal on from it (a little at a time: it digs only where no enemy's about).
-    expect(eng.canalOf(0)).toBeGreaterThanOrEqual(6);
+    // The basin is dug (the canal on from it waits for a lull, and early on stops out in the middle of the map).
+    expect(eng.canalOf(0)).toBeGreaterThanOrEqual(3);
     // An engineer may be shoved across for a moment, not stranded.
     expect(cutOff).toBeLessThanOrEqual(15);
   }, 240000);
