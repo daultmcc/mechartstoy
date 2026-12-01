@@ -1828,6 +1828,14 @@ body.photo #hillbar { display: none; }
   align-items: start;
 }
 
+#campaign .card:has(.layout.wide) {
+  width: 1480px;
+}
+
+#campaign .layout.wide {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+}
+
 #campaign .map-col {
   position: sticky;
   top: 0;
@@ -2035,6 +2043,52 @@ body.photo #hillbar { display: none; }
   stroke: #e6edf3;
 }
 
+.campaign-map.shaped {
+  background: radial-gradient(ellipse at 50% 45%, #1a2f44, #0f1a26 80%);
+}
+
+.campaign-map .land {
+  fill: #2c3a2c;
+}
+
+.campaign-map .cell {
+  stroke: rgba(0, 0, 0, 0.35);
+  stroke-width: 0.08;
+  fill-opacity: 0.85;
+}
+
+.campaign-map .cell.taken {
+  stroke: #e8d27a;
+  stroke-width: 0.35;
+}
+
+.campaign-map .cell.picked {
+  stroke: #fff;
+  stroke-width: 0.35;
+  stroke-dasharray: 0.6 0.4;
+}
+
+.campaign-map .front {
+  fill: none;
+  stroke: rgba(8, 10, 14, 0.85);
+  stroke-width: 0.32;
+  stroke-linecap: round;
+}
+
+.campaign-map.shaped .link.rail {
+  stroke-width: 0.3;
+  stroke-dasharray: 0.6 0.4;
+}
+
+.campaign-map.shaped .link.river,
+.campaign-map.shaped .link.sea {
+  stroke-width: 0.3;
+}
+
+.campaign-map.shaped .link.sea {
+  stroke-dasharray: 0.1 0.6;
+}
+
 .campaign-map .army rect {
   stroke: rgba(0, 0, 0, 0.7);
   stroke-width: 0.3;
@@ -2068,7 +2122,8 @@ body.photo #hillbar { display: none; }
     padding: 0 16px 16px;
   }
 
-  #campaign .layout {
+  #campaign .layout,
+  #campaign .layout.wide {
     grid-template-columns: 1fr;
   }
 

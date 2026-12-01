@@ -49,6 +49,9 @@ export interface CampaignResult {
   hash: string;
   /** Rule breaks found in any turn (should be none). */
   broken: string[];
+  /** After each turn: the biggest nation's share of the provinces, and how many nations were still in the war. */
+  leaderShare: number[];
+  alive: number[];
 }
 
 export function playCampaign(seed: string, opts: Omit<CampaignRunOptions, 'count' | 'prefix' | 'onCampaign'> & { rotation?: number } = {}): CampaignResult {
@@ -63,12 +66,16 @@ export function playCampaign(seed: string, opts: Omit<CampaignRunOptions, 'count
   const resolve = opts.resolve ?? quickResolve;
   const broken: string[] = [];
   const leaders: (string | null)[] = [];
+  const leaderShare: number[] = [];
+  const alive: number[] = [];
   while (!c.winner) {
     c = playTurn(c, seats, resolve);
     for (const e of checkCampaign(c)) broken.push(`turn ${c.turn - 1}: ${e}`);
     for (const a of c.armies) if (province(c, a.province).owner !== a.nation) broken.push(`turn ${c.turn - 1}: army ${a.id} on foreign soil`);
     const counts = c.nations.map((n) => [n.id, c.provinces.filter((p) => p.owner === n.id).length] as const).sort((a, b) => b[1] - a[1]);
     leaders.push(counts[0][1] > (counts[1]?.[1] ?? 0) ? counts[0][0] : null);
+    leaderShare.push(counts[0][1] / c.provinces.length);
+    alive.push(counts.filter(([, n]) => n > 0).length);
   }
   const winner = c.winner;
   let ledFrom = leaders.length;
@@ -94,6 +101,8 @@ export function playCampaign(seed: string, opts: Omit<CampaignRunOptions, 'count
     held: Object.fromEntries(c.nations.map((n) => [n.id, c.provinces.filter((p) => p.owner === n.id).length])),
     hash: campaignHash(c),
     broken,
+    leaderShare,
+    alive,
   };
 }
 
@@ -146,9 +155,28 @@ export function summarize(results: CampaignResult[]): string {
   lines.push(`  attacks taken: ${pct2(sum((r) => r.captures), battles)} of battles; long shots (under 40%): ${pct2(sum((r) => r.longShots), battles)}, of which won ${pct2(sum((r) => r.upsets), sum((r) => r.longShots))}`);
   lines.push(`  idle armies: ${pct2(sum((r) => r.idle), sum((r) => r.armyTurns))} of army-turns`);
   lines.push('');
+  lines.push('Pace (the biggest nation\'s share of the map, whoever it is)');
+  const reach = (x: number) => results.map((r) => r.leaderShare.findIndex((v) => v >= x - 1e-9) + 1 || Infinity);
+  for (const x of [0.25, 1 / 3, 0.4, 0.5, 2 / 3]) {
+    const t = reach(x);
+    const got = t.filter(Number.isFinite).length;
+    if (!got) {
+      lines.push(`  ${Math.round(100 * x)}% of the map: never reached`);
+      continue;
+    }
+    lines.push(`  ${Math.round(100 * x)}% of the map by turn: median ${fin(q(t, 0.5))}, 10% ${fin(q(t, 0.1))}, 90% ${fin(q(t, 0.9))} (reached in ${pct(got)})`);
+  }
+  const at = (turn: number) => results.filter((r) => r.alive.length >= turn).map((r) => r.alive[turn - 1]);
+  const marks = [5, 10, 20, 40, 80, 120].filter((t) => at(t).length);
+  lines.push(`  nations still in the war: ${marks.map((t) => `turn ${t} ${q(at(t), 0.5)}`).join(', ')} (median, of ${results[0]?.held ? Object.keys(results[0].held).length : 0})`);
+  lines.push('');
   const broken = results.filter((r) => r.broken.length);
   lines.push(`Invariants: ${broken.length ? `${broken.length} campaigns broke a rule, first: ${broken[0].seed} ${broken[0].broken[0]}` : 'every turn of every campaign kept the rules'}`);
   return lines.join('\n');
+}
+
+function fin(v: number): string {
+  return Number.isFinite(v) ? String(v) : 'never';
 }
 
 function pct2(a: number, b: number): string {

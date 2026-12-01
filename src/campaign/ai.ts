@@ -1,12 +1,12 @@
 import type { Rng } from '../core/rng';
 import type { Style } from '../game/commander/advice';
-import { TECH_IDS } from '../game/techs';
+import { openTechs, TechId } from '../game/techs';
 import { edgeFactor } from './matchups';
-import { MAX_ARMY, Order, RAISE_DEVELOPMENT, TECH_COST } from './orders';
+import { MAX_ARMY, Order, RAISE_DEVELOPMENT, techCost } from './orders';
 import { QUICK, winChance } from './quick';
-import { Army, armiesIn, battleRequest, Campaign, CampaignProvince, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, Stance } from './state';
+import { Army, armiesIn, attacksFor, battleRequest, Campaign, CampaignProvince, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, Stance } from './state';
 import type { DecisionMaker } from './turn';
-import { reach, RESERVE_CAP } from './turn';
+import { reach, reserveCap } from './turn';
 
 /*
  * The strategic AI, first version (campaign plan, PR 4): a scorer, not a
@@ -105,12 +105,12 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
   // Falling behind in research (which only fighting earns) makes it more restless still.
   const behind = Math.max(0, ...c.nations.filter((n) => !n.out && n.id !== nation).map((n) => n.techs.length)) - me.techs.length;
   const restless = Math.min(PATIENCE_MAX, PATIENCE * (c.turn - 1 - lastAttack)) + BEHIND * Math.max(0, behind);
-  const lossCost = LOSS_COST * (1 - 0.8 * Math.min(1, me.reserve / RESERVE_CAP));
+  const lossCost = LOSS_COST * (1 - 0.8 * Math.min(1, me.reserve / reserveCap(c, nation)));
 
   // 2. The best attack.
   const used = new Set<string>();
   const targets = new Set<string>();
-  for (let n = 0; n < c.settings.attacksPerTurn; n++) {
+  for (let n = 0; n < attacksFor(c, nation); n++) {
     let best: { score: number; target: string; armies: Army[] } | null = null;
     const enemy = new Set(mine.filter((a) => !used.has(a.id)).flatMap((a) => neighbours(c, a.province).filter((q) => province(c, q).owner !== nation && !targets.has(q))));
     for (const t of [...enemy].sort()) {
@@ -131,7 +131,7 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
           exposure += Math.max(0, (threat.get(p) ?? 0) - left) / Math.max(1, threat.get(p) ?? 1) * worthOf(province(c, p)) * w.keepHome;
         }
         // A full reserve refills an emptied province at once: leaving home counts for less.
-        if (me.reserve >= RESERVE_CAP - 1) exposure *= 0.5;
+        if (me.reserve >= reserveCap(c, nation) - 1) exposure *= 0.5;
         exposure *= EXPOSED_RISK;
         const score = chance * worth * GAIN - (1 - chance) * strength * lossCost - exposure + restless + rng.range(0, 0.1);
         if (score > 0 && (!best || score > best.score)) best = { score, target: t, armies: group };
@@ -189,21 +189,28 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
   }
 
   // 5. A new army where one is most needed, and research.
-  const spare = me.reserve - w.keepReserve;
-  if (spare >= 2) {
+  // As many as it may attack with a turn: an empire raises on every front.
+  let spare = me.reserve - w.keepReserve;
+  const raised = new Map<string, number>();
+  for (let r = 0; r < attacksFor(c, nation) && spare >= 2; r++) {
     const places = own
-      .filter((p) => p.development >= RAISE_DEVELOPMENT && supplied.has(p.id) && mine.filter((a) => a.province === p.id).length < MAX_ARMIES_PER_PROVINCE)
+      .filter((p) => p.development >= RAISE_DEVELOPMENT && supplied.has(p.id) && mine.filter((a) => a.province === p.id).length + (raised.get(p.id) ?? 0) < MAX_ARMIES_PER_PROVINCE)
       // A little noise, so ties don't always go the same way (alphabetically).
-      .map((p) => ({ id: p.id, n: need(p.id, (holding.get(p.id) ?? 0) + (coming.get(p.id) ?? 0) - (leaving.get(p.id) ?? 0)) + rng.range(0, 0.05) }))
+      .map((p) => ({ id: p.id, n: need(p.id, (holding.get(p.id) ?? 0) + (coming.get(p.id) ?? 0) - (leaving.get(p.id) ?? 0) + (raised.get(p.id) ?? 0) * RAISE_TO) + rng.range(0, 0.05) }))
       .sort((a, b) => b.n - a.n || (a.id < b.id ? -1 : 1));
-    if (places[0] && (places[0].n > 0.5 || mine.length < 2)) orders.push({ type: 'raise', province: places[0].id, strength: Math.min(RAISE_TO, MAX_ARMY, Math.floor(spare)) });
+    if (!(places[0] && (places[0].n > 0.5 || (mine.length < 2 && r === 0)))) break;
+    const strength = Math.min(RAISE_TO, MAX_ARMY, Math.floor(spare));
+    orders.push({ type: 'raise', province: places[0].id, strength });
+    raised.set(places[0].id, (raised.get(places[0].id) ?? 0) + 1);
+    spare -= strength;
   }
   let research = me.research;
-  const open = TECH_IDS.filter((t) => !me.techs.includes(t));
-  while (research >= TECH_COST && open.length) {
-    const [tech] = open.splice(Math.floor(rng.next() * open.length), 1);
+  const held: TechId[] = [...me.techs];
+  for (let open = openTechs(held); open.length && research >= techCost(held.length); open = openTechs(held)) {
+    const tech = open[Math.floor(rng.next() * open.length)];
     orders.push({ type: 'research', tech });
-    research -= TECH_COST;
+    research -= techCost(held.length);
+    held.push(tech);
   }
   return orders;
 }

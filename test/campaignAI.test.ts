@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strategicAI } from '../src/campaign/ai';
 import { edge, edgeFactor } from '../src/campaign/matchups';
-import { checkOrders } from '../src/campaign/orders';
+import { checkOrders, techCost } from '../src/campaign/orders';
 import { winChance } from '../src/campaign/quick';
 import { playCampaign, runCampaigns, summarize } from '../src/campaign/sims';
 import { battleRequest, Campaign, newCampaign, province, raiseArmy, stream } from '../src/campaign/state';
@@ -70,7 +70,8 @@ describe('the strategic AI', () => {
 
   it('raises armies and spends research', () => {
     const c = newCampaign('strait', 'alpha');
-    c.nations.find((n) => n.id === 'cobalt')!.research = 6;
+    // Enough for the first two techs, which cost more each.
+    c.nations.find((n) => n.id === 'cobalt')!.research = techCost(0) + techCost(1);
     const orders = ordersFor(c, 'cobalt');
     expect(orders.filter((o) => o.type === 'research')).toHaveLength(2);
     expect(orders.some((o) => o.type === 'raise')).toBe(true);

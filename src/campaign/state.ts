@@ -1,6 +1,6 @@
 import { hashSeed, Rng } from '../core/rng';
 import type { MapEdge } from '../game/baseTiers';
-import { CAMPAIGN_MAPS } from './maps/strait';
+import { CAMPAIGN_MAPS } from './maps';
 import type { CampaignMap, LinkKind } from './maps/types';
 import { BattleArmy, BattleRequest, Development, freshMemory, Nation, Province, PROVINCE_FEATURES, TERRAIN_BANDS } from './province';
 
@@ -68,9 +68,61 @@ export interface CampaignSettings {
   turnLimit: number;
   /** Share of all provinces that wins outright. */
   winShare: number;
+  /**
+   * A nation gets one more attack a turn for every this many provinces it
+   * holds past the first lot (0 for never): an empire fights on more fronts
+   * than a nation of four provinces, so the big maps don't stall once a few
+   * large nations face each other (campaign sims, PR 6).
+   */
+  provincesPerAttack: number;
+  /** Development levels a province loses when taken (unset: the aftermath's own rule, one or two by how the base fell). */
+  captureLoss?: number;
+  /**
+   * A nation down to this share of the provinces it started with gives up:
+   * what land it has left goes to whoever holds its old capital, or if it
+   * still holds that, to whoever took the most of its land, and its armies
+   * and reserve are lost (unset or 0: nations fight to the last province). Without it the big maps stall: a beaten
+   * nation's last few provinces each take a battle against a full garrison
+   * and the reserve it has saved (campaign sims, PR 6).
+   */
+  capitulate?: number;
+  /**
+   * Development levels a province with no neighbour of its own nation loses
+   * each upkeep, down to 1 (unset or 0: none). A pocket left behind the
+   * front withers, so it is cheap to mop up later and not a fortress the
+   * attacker has to go back for.
+   */
+  isolationLoss?: number;
+  /**
+   * Reserve a nation can hold for each province it holds, if that comes to
+   * more than RESERVE_CAP (unset or 0: RESERVE_CAP for everyone). With one
+   * cap for all, an empire's industry is wasted past the first few
+   * provinces and the big maps stall at seven to nine empires of about the
+   * same strength (campaign sims, PR 6). At 3 a province the cap is several
+   * turns of income, so biding time for a big attack pays.
+   */
+  reservePerProvince?: number;
+  /**
+   * Diminishing returns on industry: a nation's industry past INDUSTRY_BASE
+   * a turn counts as INDUSTRY_BASE x (industry / INDUSTRY_BASE)^this (unset
+   * or 1: a straight line). In a straight line every capture swings both
+   * nations' income by a quarter or so, and the early leader usually wins:
+   * at 0.85 the Strait's turn-15 leader wins about as often as chance
+   * (campaign sims, PR 6). Extra attacks per size and occupation penalties
+   * were tried and did not touch the snowball.
+   */
+  industryPower?: number;
 }
 
-export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5 };
+export const DEFAULT_CAMPAIGN_SETTINGS: CampaignSettings = { attacksPerTurn: 1, turnLimit: 60, winShare: 0.5, provincesPerAttack: 6, captureLoss: 1, isolationLoss: 1, capitulate: 0.25, reservePerProvince: 3, industryPower: 0.85 };
+
+/** How many attacks a nation may launch this turn. */
+export function attacksFor(c: Campaign, nation: string): number {
+  const per = c.settings.provincesPerAttack ?? 0;
+  if (!per) return c.settings.attacksPerTurn;
+  const held = c.provinces.filter((p) => p.owner === nation).length;
+  return Math.max(c.settings.attacksPerTurn, Math.ceil(held / per));
+}
 
 /** What happened in a turn, kept for the turn report and for replaying it. */
 export interface TurnRecord {
@@ -323,3 +375,4 @@ export function checkCampaign(c: Campaign): string[] {
 
 /** Armies of one nation that may share a province (more must merge). */
 export const MAX_ARMIES_PER_PROVINCE = 2;
+

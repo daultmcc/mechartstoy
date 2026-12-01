@@ -1,4 +1,4 @@
-import { TECH_IDS, TECHS } from '../game/techs';
+import { BASE_TECH_IDS, TECH_IDS, TECHS } from '../game/techs';
 import { BASE_TIER_IDS, BASE_TIERS, BaseTier, DEFAULT_BASE_TIER, isBaseTier, isMapEdge, MAP_EDGES } from '../game/baseTiers';
 import { AttackTiming, BaseLayout, CityMode, BattleMode, rampMode, SuperGrowth, BattleSettings, cloneSettings, compactTeams, placementsInUse, defaultFaction, defaultSettings, LIMITS, MAP_SIZES, MapSize, MAX_FACTIONS, TOWN_SIZES, TownSize, tunedUnits, UNIT_IDS, UnitTuning } from '../game/settings';
 import { weaponsOf } from '../game/arsenal';
@@ -273,13 +273,14 @@ export class SetupScreen {
       const techs = el('details', { class: 'techs' });
       const techSummary = el('summary', { title: 'Campaign techs this side has researched' });
       const techList = el('div');
-      const ticks = TECH_IDS.map((t) => {
+      const ticks = BASE_TECH_IDS.map((t) => {
         const box = el('input', { type: 'checkbox', 'aria-label': `Side ${i + 1}: ${TECHS[t].name}` });
         box.addEventListener('change', () => {
           const f = this.settings.factions[i];
           const now = new Set(f.techs ?? []);
           if (box.checked) now.add(t);
           else now.delete(t);
+          // The order the techs are listed in, keeping any stand-in ladder techs a campaign battle brought.
           const list = TECH_IDS.filter((id) => now.has(id));
           if (list.length) f.techs = list;
           else delete f.techs;

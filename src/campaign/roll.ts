@@ -3,7 +3,7 @@ import { MAP_EDGES } from '../game/baseTiers';
 import { STYLE_IDS } from '../game/commander/advice';
 import { DOCTRINE_IDS } from '../game/doctrines';
 import { FACTIONS } from '../game/factions';
-import { TECH_IDS } from '../game/techs';
+import { BASE_TECH_IDS } from '../game/techs';
 import type { RememberedFort } from '../world/scars';
 import { BattleArmy, BattleRequest, Development, freshMemory, Nation, Province, PROVINCE_FEATURES, ProvinceFeature, TERRAIN_BANDS } from './province';
 
@@ -42,7 +42,7 @@ export function rollProvince(seed: string): BattleRequest {
     doctrine: doctrines[i],
     style: STYLE_IDS[rng.int(0, STYLE_IDS.length - 1)],
     // A couple of common techs at most (the trees are big; the generator is tested with a few).
-    techs: TECH_IDS.filter(() => rng.chance(0.25)),
+    techs: BASE_TECH_IDS.filter(() => rng.chance(0.25)),
   }));
   const development = rng.int(0, 4) as Development;
   const features: ProvinceFeature[] = [];

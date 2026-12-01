@@ -3,8 +3,8 @@ import type { Rng } from '../src/core/rng';
 import { checkOrders, Order } from '../src/campaign/orders';
 import { quickResolve } from '../src/campaign/quick';
 import type { BattleReport } from '../src/campaign/report';
-import { Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
-import { DecisionMaker, passive, playTurn, reach, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
+import { attacksFor, Campaign, campaignHash, checkCampaign, linkBetween, neighbours, newCampaign, province, raiseArmy } from '../src/campaign/state';
+import { DecisionMaker, INDUSTRY_BASE, INDUSTRY_PER_ARMY, passive, playTurn, reach, RESERVE_CAP, reserveCap, Resolver, runCampaign, upkeep } from '../src/campaign/turn';
 import { TECH_IDS } from '../src/game/techs';
 
 const army = (c: Campaign, nation: string, where: string) => c.armies.find((a) => a.nation === nation && a.province === where)!;
@@ -87,7 +87,8 @@ describe('orders', () => {
 
 describe('upkeep', () => {
   it('turns industry into reserve, reinforces supplied armies, cuts off the rest, fades heat and rebuilds', () => {
-    const c = newCampaign('strait', 'alpha');
+    // Industry in a straight line, to check the sums (industryPower has its own test).
+    const c = newCampaign('strait', 'alpha', { industryPower: 1 });
     // Every Cobalt province borders Vellmark, so cut an army off by giving Cobalt Dunmere, across Crimson.
     province(c, 'dunmere').owner = 'cobalt';
     const lost = raiseArmy(c, 'cobalt', 'dunmere', 3);
@@ -146,7 +147,8 @@ describe('a turn', () => {
   });
 
   it('takes a province when the attack wins: the attacker advances, the defender is broken, the reserve pays', () => {
-    const c = newCampaign('strait', 'alpha');
+    // The aftermath's own rule for what a captured province loses (see captureLoss).
+    const c = newCampaign('strait', 'alpha', { captureLoss: undefined });
     const crimson = army(c, 'crimson', 'caelwold');
     const next = playTurn(c, scripted({ crimson: [{ type: 'attack', army: crimson.id, to: 'kestford' }] }), fixed('attackers'));
     expect(province(next, 'kestford').owner).toBe('crimson');
@@ -300,3 +302,100 @@ describe('a campaign', () => {
 
 // Kept so the report type stays in step with what the fixed resolver returns.
 export type _R = BattleReport;
+
+describe('pacing rules', () => {
+  it('give a nation another attack a turn for every provincesPerAttack it holds', () => {
+    const c = newCampaign('strait', 'alpha', { provincesPerAttack: 3 });
+    expect(attacksFor(c, 'cobalt')).toBe(2); // 4 provinces
+    for (const id of ['caelwold', 'dunmere']) province(c, id).owner = 'cobalt';
+    expect(attacksFor(c, 'cobalt')).toBe(2);
+    province(c, 'brincrag').owner = 'cobalt';
+    expect(attacksFor(c, 'cobalt')).toBe(3);
+    expect(attacksFor(newCampaign('strait', 'alpha', { provincesPerAttack: 0 }), 'cobalt')).toBe(1);
+  });
+
+  it('take captureLoss development from a province that changes hands', () => {
+    const c = newCampaign('strait', 'alpha', { captureLoss: 1 });
+    const crimson = army(c, 'crimson', 'caelwold');
+    const next = playTurn(c, scripted({ crimson: [{ type: 'attack', army: crimson.id, to: 'kestford' }] }), fixed('attackers'));
+    expect(province(next, 'kestford').owner).toBe('crimson');
+    expect(province(next, 'kestford').development).toBe(1); // 2 less 1, however the base fell
+  });
+
+  it('wear down a besieged province, one with no neighbour of its own nation, to development 1', () => {
+    for (const isolationLoss of [1, 0]) {
+      const c = newCampaign('strait', 'alpha', { isolationLoss });
+      const d = province(c, 'dunmere');
+      d.owner = 'cobalt';
+      d.development = 3;
+      d.home = 3;
+      upkeep(c, []);
+      expect(d.development).toBe(isolationLoss ? 2 : 3);
+      upkeep(c, []);
+      upkeep(c, []);
+      expect(d.development).toBe(isolationLoss ? 1 : 3);
+      // Kestford has Cobalt neighbours: never besieged.
+      expect(province(c, 'kestford').development).toBe(2);
+    }
+  });
+
+  it('make a nation down to its capitulate share give up what it has left', () => {
+    const c = newCampaign('strait', 'alpha', { capitulate: 0.5 });
+    for (const id of ['vellmark', 'ardreach']) province(c, id).owner = 'crimson';
+    province(c, 'vellmark').capital = false;
+    c.armies = c.armies.filter((a) => !['vellmark', 'ardreach'].includes(a.province));
+    const next = playTurn(c, Object.fromEntries(c.nations.map((n) => [n.id, passive])), fixed('defender'));
+    const cobalt = next.nations.find((n) => n.id === 'cobalt')!;
+    // Kestford and Morfen, half of what it began with, go to Crimson, which holds the old capital; its armies there disband.
+    const crimsonArmies = c.armies.filter((a) => a.nation === 'crimson').length;
+    expect(next.provinces.filter((p) => p.owner === 'cobalt')).toEqual([]);
+    expect(province(next, 'kestford').owner).toBe('crimson');
+    expect(next.armies.filter((a) => a.nation === 'cobalt')).toEqual([]);
+    expect(next.armies.filter((a) => a.nation === 'crimson')).toHaveLength(crimsonArmies);
+    expect(cobalt.reserve).toBe(0);
+    expect(cobalt.out).toBe(true);
+    expect(next.log.at(-1)!.lines.join(' ')).toMatch(/Cobalt Accord capitulated to Crimson Brigade, giving up Kestford, Morfen/);
+    expect(checkCampaign(next)).toEqual([]);
+    // Holding three of four, it fights on.
+    const d = newCampaign('strait', 'alpha', { capitulate: 0.5 });
+    province(d, 'ardreach').owner = 'crimson';
+    d.armies = d.armies.filter((a) => a.province !== 'ardreach');
+    expect(playTurn(d, Object.fromEntries(d.nations.map((n) => [n.id, passive])), fixed('defender')).provinces.filter((p) => p.owner === 'cobalt')).toHaveLength(3);
+  });
+
+  it('let an empire bank more reserve, one army per province past RESERVE_CAP', () => {
+    const c = newCampaign('strait', 'alpha', { reservePerProvince: 1 });
+    expect(reserveCap(c, 'cobalt')).toBe(RESERVE_CAP);
+    for (const p of c.provinces) p.owner = 'cobalt';
+    expect(reserveCap(c, 'cobalt')).toBe(12);
+    const cobalt = c.nations.find((n) => n.id === 'cobalt')!;
+    cobalt.reserve = 10;
+    cobalt.industry = 30;
+    c.armies = []; // nothing to reinforce, so the reserve shows the cap
+    upkeep(c, []);
+    expect(cobalt.reserve).toBe(12);
+    expect(reserveCap(newCampaign('strait', 'alpha', { reservePerProvince: 0 }), 'cobalt')).toBe(RESERVE_CAP);
+  });
+
+  it('bend industry past INDUSTRY_BASE with industryPower, leaving a small nation alone', () => {
+    const turnOf = (industryPower: number, provinces: string[]) => {
+      const c = newCampaign('strait', 'alpha', { industryPower, reservePerProvince: 10 });
+      for (const id of provinces) province(c, id).owner = 'cobalt';
+      c.armies = [];
+      const cobalt = c.nations.find((n) => n.id === 'cobalt')!;
+      cobalt.reserve = 0;
+      upkeep(c, []);
+      return cobalt.reserve * INDUSTRY_PER_ARMY + cobalt.industry;
+    };
+    const bent = (raw: number) => (raw <= INDUSTRY_BASE ? raw : INDUSTRY_BASE * Math.pow(raw / INDUSTRY_BASE, 0.85));
+    // A nation's own four provinces: Vellmark 5, Ardreach 3, Kestford 3 + rail 1, Morfen 2.
+    expect(turnOf(1, [])).toBeCloseTo(14, 1);
+    expect(turnOf(0.85, [])).toBeCloseTo(bent(14), 1);
+    // With Crimson's land too (Thalgate 5, Brincrag 3, Caelwold 3 + rail + oil, Dunmere 2): 29 in a straight line, about 25 bent.
+    const crimson = ['thalgate', 'brincrag', 'caelwold', 'dunmere'];
+    expect(turnOf(1, crimson)).toBeCloseTo(29, 1);
+    expect(turnOf(0.85, crimson)).toBeCloseTo(bent(29), 1);
+    // Past the base, each extra point of industry counts for less than one.
+    expect(bent(30) - bent(29)).toBeLessThan(0.9);
+  });
+});

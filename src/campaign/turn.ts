@@ -1,9 +1,10 @@
+import * as DM from '../core/dmath';
 import type { Rng } from '../core/rng';
 import { aftermath, Aftermath, BROKEN_ARMY } from './aftermath';
-import { checkOrders, MAX_ARMY, NationView, Order, TECH_COST } from './orders';
+import { checkOrders, MAX_ARMY, NationView, Order, techCost } from './orders';
 import type { BattleRequest } from './province';
 import { quickResolve, winChance } from './quick';
-import { CAMPAIGN_MAPS } from './maps/strait';
+import { CAMPAIGN_MAPS } from './maps';
 import type { BattleReport } from './report';
 import { Army, armiesIn, battleRequest, Campaign, TurnRecord, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, raiseArmy, stream } from './state';
 
@@ -47,6 +48,15 @@ export const INDUSTRY = [1, 2, 3, 3, 5];
 export const INDUSTRY_PER_ARMY = 6;
 /** Most a reserve can hold, in full armies. */
 export const RESERVE_CAP = 10;
+/** Industry a turn up to which every province counts in full (see industryPower). */
+export const INDUSTRY_BASE = 12;
+
+/** The most a nation can hold in reserve: RESERVE_CAP, or more for an empire with reservePerProvince set. */
+export function reserveCap(c: Campaign, nation: string): number {
+  const per = c.settings.reservePerProvince ?? 0;
+  if (!per) return RESERVE_CAP;
+  return Math.max(RESERVE_CAP, per * c.provinces.filter((p) => p.owner === nation).length);
+}
 /** Strength a supplied army gains from the reserve each turn. */
 export const REINFORCE = 1;
 /** Reserve that reinforcements leave for home defence. */
@@ -94,7 +104,7 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
   for (const { nation, order } of all) {
     if (order.type !== 'research') continue;
     const n = nationOf(c, nation);
-    n.research -= TECH_COST;
+    n.research -= techCost(n.techs.length);
     n.techs.push(order.tech);
     lines.push(`${n.name} researched ${order.tech}.`);
   }
@@ -190,6 +200,7 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
     // An attacker that fell back home to find it taken since goes on to the nearest province still its nation's.
     for (const a of [...c.armies]) if (province(c, a.province).owner !== a.nation) fallBack(c, a, a.province);
   }
+  capitulations(c, lines);
   crowding(c);
   for (const n of c.nations) if (!n.out && !c.provinces.some((p) => p.owner === n.id) && !c.armies.some((a) => a.nation === n.id)) {
     n.out = true;
@@ -199,6 +210,37 @@ export function playTurn(before: Campaign, seats: Record<string, DecisionMaker>,
   c.log.push({ turn: c.turn, lines, battles: fought, idle, armies: armyCount });
   c.turn++;
   return c;
+}
+
+/** Nations broken past the capitulate share give up (see CampaignSettings.capitulate). */
+function capitulations(c: Campaign, lines: string[]): void {
+  const share = c.settings.capitulate ?? 0;
+  if (!share) return;
+  const start = CAMPAIGN_MAPS[c.map]?.provinces ?? [];
+  for (const n of c.nations) {
+    if (n.out) continue;
+    const began = start.filter((p) => p.nation === n.id);
+    const held = c.provinces.filter((p) => p.owner === n.id);
+    const oldCapital = began.find((p) => p.capital);
+    let victor = oldCapital ? province(c, oldCapital.id).owner : null;
+    if (victor === n.id) {
+      const took = new Map<string, number>();
+      for (const q of began) if (province(c, q.id).owner !== n.id) took.set(province(c, q.id).owner, (took.get(province(c, q.id).owner) ?? 0) + 1);
+      victor = [...took].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
+    }
+    const gives = !!victor && victor !== n.id && began.length > 0 && held.length <= share * began.length;
+    if (!gives || !victor) continue;
+    const winner = nationOf(c, victor);
+    for (const p of held) {
+      p.owner = victor;
+      p.capital = false;
+    }
+    n.capital = null;
+    // Its armies disband and its reserve is lost: the victor gains the land, not a second army for free.
+    c.armies = c.armies.filter((a) => a.nation !== n.id);
+    n.reserve = 0;
+    lines.push(`${n.name} capitulated to ${winner.name}${held.length ? `, giving up ${held.map((p) => p.name).join(', ')}` : ''}.`);
+  }
 }
 
 /** Play turns until someone wins or the turn limit, at most `turns` of them. */
@@ -230,11 +272,14 @@ export function upkeep(c: Campaign, lines: string[]): void {
     if (n.out) continue;
     let industry = 0;
     for (const p of c.provinces) if (p.owner === n.id) industry += INDUSTRY[p.development] + (p.features.includes('oil') ? 1 : 0) + (p.features.includes('rail') ? 1 : 0);
+    const power = c.settings.industryPower ?? 1;
+    if (power !== 1 && industry > INDUSTRY_BASE) industry = INDUSTRY_BASE * DM.pow(industry / INDUSTRY_BASE, power);
     if (n.capital === null) industry /= 2;
     n.industry += industry;
-    while (n.industry >= INDUSTRY_PER_ARMY && n.reserve < RESERVE_CAP) {
+    const cap = reserveCap(c, n.id);
+    while (n.industry >= INDUSTRY_PER_ARMY && n.reserve < cap) {
       n.industry -= INDUSTRY_PER_ARMY;
-      n.reserve = Math.min(RESERVE_CAP, n.reserve + 1);
+      n.reserve = Math.min(cap, n.reserve + 1);
     }
     n.industry = r2(Math.min(n.industry, INDUSTRY_PER_ARMY));
     for (const a of c.armies.filter((x) => x.nation === n.id && x.supplied).sort(byId)) {
@@ -244,6 +289,10 @@ export function upkeep(c: Campaign, lines: string[]): void {
       n.reserve = r2(n.reserve - add);
     }
   }
+  const isolation = c.settings.isolationLoss ?? 0;
+  if (isolation > 0)
+    for (const p of c.provinces)
+      if (p.development > 1 && !neighbours(c, p.id).some((q) => province(c, q).owner === p.owner)) p.development = Math.max(1, p.development - isolation) as typeof p.development;
   for (const p of c.provinces) {
     const m = p.memory;
     if (m.lastTurn >= 0 && c.turn > m.lastTurn + 1) m.heat = r2(m.heat * HEAT_KEPT);
@@ -277,8 +326,9 @@ function apply(c: Campaign, req: BattleRequest, out: Aftermath, attackers: { arm
     // A screen's strike: the province stays as it was; a beaten army goes back the way it came.
     out = { ...out, capitalFell: false, reserveSpent: 0, armies: out.armies.map((a) => (a.fate === 'advances' ? { ...a, fate: 'retreats' } : a)), lines: [] };
   } else {
+    const taken = out.province.owner !== p.owner;
     p.owner = out.province.owner;
-    p.development = out.province.development;
+    p.development = taken && c.settings.captureLoss !== undefined ? (Math.max(0, p.development - c.settings.captureLoss) as typeof p.development) : out.province.development;
     p.capital = out.province.capital;
   }
   if (out.capitalFell) {
@@ -355,7 +405,7 @@ function absorb(c: Campaign, into: Army, from: Army): void {
   into.strength = r2(Math.min(MAX_ARMY, total));
   if (total > MAX_ARMY) {
     const n = nationOf(c, into.nation);
-    n.reserve = r2(Math.min(RESERVE_CAP, n.reserve + total - MAX_ARMY));
+    n.reserve = r2(Math.min(reserveCap(c, into.nation), n.reserve + total - MAX_ARMY));
   }
   disband(c, from);
 }

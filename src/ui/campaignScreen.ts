@@ -1,5 +1,6 @@
 import { CampaignSession, SavedSession } from '../campaign/session';
-import { CAMPAIGN_MAPS } from '../campaign/maps/strait';
+import { CAMPAIGN_MAPS } from '../campaign/maps';
+import { mapShapes } from '../campaign/maps/cells';
 import { generateBattle } from '../campaign/generator';
 import type { BattleRequest } from '../campaign/province';
 import { Army, Campaign, CampaignProvince, nationOf } from '../campaign/state';
@@ -146,7 +147,7 @@ export class CampaignScreen {
   private campaignView(s: CampaignSession): HTMLElement {
     const view = this.viewing;
     const c = s.states[view];
-    const wrap = el('div', { class: 'layout' });
+    const wrap = el('div', { class: CAMPAIGN_MAPS[s.map]?.land ? 'layout wide' : 'layout' });
     const left = el('div', { class: 'map-col' });
     const right = el('div', { class: 'side-col' });
     left.append(this.mapSvg(c, s, view));
@@ -216,7 +217,11 @@ export class CampaignScreen {
     const head = el('tr');
     for (const h of ['Nation', 'Provinces', 'Armies', 'Reserve', 'Techs']) head.append(el('th', {}, h));
     table.append(head);
-    for (const n of c.nations) {
+    // On a big map, the nations still in it, most provinces first, and the fallen in one line at the end.
+    const big = c.nations.length > 12;
+    const held = (id: string) => c.provinces.filter((p) => p.owner === id).length;
+    const shown = big ? c.nations.filter((n) => !n.out).sort((a, b) => held(b.id) - held(a.id)) : c.nations;
+    for (const n of shown) {
       const tr = el('tr');
       if (n.out) tr.classList.add('out');
       const name = el('td');
@@ -234,6 +239,13 @@ export class CampaignScreen {
         el('td', {}, n.reserve.toFixed(1)),
         el('td', {}, String(n.techs.length)),
       );
+      table.append(tr);
+    }
+    const fallen = c.nations.filter((n) => n.out);
+    if (big && fallen.length) {
+      const tr = el('tr', { class: 'out' });
+      const td = el('td', { colspan: '5' }, `Out of the war (${fallen.length}): ${fallen.map((n) => n.name).join(', ')}`);
+      tr.append(td);
       table.append(tr);
     }
     return table;
@@ -290,48 +302,87 @@ export class CampaignScreen {
   }
 
   private mapSvg(c: Campaign, s: CampaignSession, view: number): SVGSVGElement {
-    const root = svg('svg', { viewBox: '-4 0 108 100', class: 'campaign-map', role: 'img', 'aria-label': 'The campaign map' });
+    const map = CAMPAIGN_MAPS[s.map];
+    const shapes = map ? mapShapes(map) : null;
     const at = new Map(c.provinces.map((p) => [p.id, p]));
     const before = view > 0 ? s.states[view - 1] : null;
-    // Links first, under the provinces.
+    const owned = (id: string) => at.get(id)!.owner;
+    // How big markers are drawn: full size on the Strait, smaller as provinces crowd closer.
+    const k = shapes ? Math.min(1, Math.max(0.3, Math.sqrt((shapes.width * shapes.height * 0.7) / c.provinces.length) / 14)) : 1;
+    const root = svg('svg', { viewBox: shapes ? `-1 -1 ${shapes.width + 2} ${shapes.height + 2}` : '-4 0 108 100', class: `campaign-map${shapes ? ' shaped' : ''}`, role: 'img', 'aria-label': 'The campaign map' });
+    if (shapes) {
+      // The land, and the provinces on it, clipped to the coastline.
+      const defs = svg('defs');
+      const clip = svg('clipPath', { id: 'campaign-land' });
+      clip.append(svg('path', { d: shapes.landPath, 'clip-rule': 'evenodd' }));
+      defs.append(clip);
+      root.append(defs, svg('path', { d: shapes.landPath, class: 'land', 'fill-rule': 'evenodd' }));
+      const cells = svg('g', { 'clip-path': 'url(#campaign-land)' });
+      for (const p of c.provinces) {
+        const cell = shapes.cells.get(p.id);
+        if (!cell) continue;
+        const was = before?.provinces.find((q) => q.id === p.id);
+        const poly = svg('polygon', { points: cell.points.map((q) => q.join(',')).join(' '), class: `cell${was && was.owner !== p.owner ? ' taken' : ''}${this.picked === p.id ? ' picked' : ''}` });
+        poly.style.fill = hex(nationOf(c, p.owner).color);
+        poly.append(this.provinceTip(c, p));
+        cells.append(poly);
+      }
+      // Fronts: wherever two nations' provinces meet.
+      let front = '';
+      for (const [id, cell] of shapes.cells)
+        for (const e of cell.edges) if (e.other && id < e.other && at.has(e.other) && owned(id) !== owned(e.other)) front += `M${e.from[0]},${e.from[1]}L${e.to[0]},${e.to[1]}`;
+      cells.append(svg('path', { d: front, class: 'front' }));
+      root.append(cells);
+    }
+    // Links, under the markers (on a shaped map, borders show the land links).
     for (const l of c.links) {
+      if (shapes && l.kind === 'land') continue;
       const a = at.get(l.a)!;
       const b = at.get(l.b)!;
-      const line = svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: `link ${l.kind}` });
-      root.append(line);
+      root.append(svg('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: `link ${l.kind}` }));
     }
     const fought = new Map((s.battles(view) ?? []).map((b) => [b.record.province, b.record]));
-    for (const p of c.provinces) root.append(this.provinceNode(c, p, before?.provinces.find((q) => q.id === p.id) ?? null, fought.get(p.id) ?? null));
+    const names = !shapes || c.provinces.length <= 60;
+    for (const p of c.provinces) root.append(this.provinceNode(c, p, before?.provinces.find((q) => q.id === p.id) ?? null, fought.get(p.id) ?? null, k, !!shapes, names));
     // Armies on top.
     const byProvince = new Map<string, Army[]>();
     for (const a of c.armies) byProvince.set(a.province, [...(byProvince.get(a.province) ?? []), a]);
     for (const [id, armies] of byProvince) {
       const p = at.get(id)!;
-      armies.forEach((a, k) => root.append(this.armyBadge(c, a, p, k, armies.length)));
+      armies.forEach((a, i) => root.append(this.armyBadge(c, a, p, i, armies.length, k)));
     }
     return root;
   }
 
-  private provinceNode(c: Campaign, p: CampaignProvince, before: CampaignProvince | null, battle: { held: string; defender: string; strike?: boolean } | null): SVGGElement {
-    const g = svg('g', { class: 'province' });
+  /** A province's marker, drawn round its middle at scale `k`: the round token on the Strait, or just the star and battle mark on a shaped map. */
+  private provinceNode(c: Campaign, p: CampaignProvince, before: CampaignProvince | null, battle: { held: string; defender: string; strike?: boolean } | null, k: number, shaped: boolean, names: boolean): SVGGElement {
+    const g = svg('g', { class: 'province', transform: `translate(${p.x} ${p.y}) scale(${k})` });
     const owner = nationOf(c, p.owner);
-    const changed = before && before.owner !== p.owner;
-    const circle = svg('circle', { cx: p.x, cy: p.y, r: 6.5, class: changed ? 'taken' : '' });
-    circle.style.fill = hex(owner.color);
-    g.append(circle);
-    if (this.picked === p.id) g.append(svg('circle', { cx: p.x, cy: p.y, r: 8.2, class: 'picked-ring' }));
-    if (p.capital) g.append(svg('text', { x: p.x, y: p.y + 1.6, class: 'capital' }, '★'));
-    // Development pips, under the name.
-    for (let i = 0; i < 4; i++) g.append(svg('circle', { cx: p.x - 3 + i * 2, cy: p.y + 9.6, r: 0.6, class: i < p.development ? 'pip on' : 'pip' }));
-    g.append(svg('text', { x: p.x, y: p.y + 8.4, class: 'name' }, p.name));
+    if (!shaped) {
+      const changed = before && before.owner !== p.owner;
+      const circle = svg('circle', { cx: 0, cy: 0, r: 6.5, class: changed ? 'taken' : '' });
+      circle.style.fill = hex(owner.color);
+      g.append(circle);
+      if (this.picked === p.id) g.append(svg('circle', { cx: 0, cy: 0, r: 8.2, class: 'picked-ring' }));
+      // Development pips, under the name.
+      for (let i = 0; i < 4; i++) g.append(svg('circle', { cx: -3 + i * 2, cy: 9.6, r: 0.6, class: i < p.development ? 'pip on' : 'pip' }));
+    }
+    if (p.capital) g.append(svg('text', { x: 0, y: 1.6, class: 'capital' }, '★'));
+    if (names) g.append(svg('text', { x: 0, y: shaped ? 5.2 : 8.4, class: 'name' }, p.name));
     if (battle) {
       // Crossed swords, drawn: orange where the province changed hands, white where it held.
       const mark = svg('g', { class: battle.held === battle.defender ? 'battle held' : 'battle taken' });
-      const bx = p.x + 5.4;
-      const by = p.y - 4.6;
+      const bx = 5.4;
+      const by = -4.6;
       mark.append(svg('circle', { cx: bx, cy: by, r: 2.1 }), svg('line', { x1: bx - 1.1, y1: by + 1.1, x2: bx + 1.1, y2: by - 1.1 }), svg('line', { x1: bx - 1.1, y1: by - 1.1, x2: bx + 1.1, y2: by + 1.1 }));
       g.append(mark);
     }
+    g.append(this.provinceTip(c, p));
+    return g;
+  }
+
+  private provinceTip(c: Campaign, p: CampaignProvince): SVGTitleElement {
+    const owner = nationOf(c, p.owner);
     const tip = svg('title');
     const m = p.memory;
     tip.textContent = [
@@ -341,15 +392,14 @@ export class CampaignScreen {
       `${m.battles} battle${m.battles === 1 ? '' : 's'} here${m.lastTurn >= 0 ? `, last on turn ${m.lastTurn}` : ''}${m.heat > 0 ? `, heat ${m.heat.toFixed(2)}` : ''}`,
       ...m.landmarks.map((l) => `wreck: ${l.name} (turn ${l.turn})`),
     ].join('\n');
-    g.append(tip);
-    return g;
+    return tip;
   }
 
-  private armyBadge(c: Campaign, a: Army, p: CampaignProvince, k: number, of: number): SVGGElement {
+  private armyBadge(c: Campaign, a: Army, p: CampaignProvince, i: number, of: number, k: number): SVGGElement {
     const n = nationOf(c, a.nation);
-    const g = svg('g', { class: 'army' });
-    const x = p.x + (of > 1 ? (k - (of - 1) / 2) * 6.6 : 0);
-    const y = p.y - 8.4;
+    const x = of > 1 ? (i - (of - 1) / 2) * 6.6 : 0;
+    const y = -8.4;
+    const g = svg('g', { class: 'army', transform: `translate(${p.x} ${p.y}) scale(${k})` });
     const rect = svg('rect', { x: x - 3.1, y: y - 1.8, width: 6.2, height: 3.6, rx: 0.9 });
     rect.style.fill = hex(n.color);
     const strength = a.strength >= 9.95 ? String(Math.round(a.strength)) : a.strength.toFixed(1).replace(/\.0$/, '');
