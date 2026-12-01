@@ -7,6 +7,7 @@ import type { MapOutline } from '../world/outlines';
 import type { Scars } from '../world/scars';
 import type { TerrainStyle } from '../world/terrainStyles';
 import { MAP_TRAIT_IDS, MapTrait } from '../world/traits';
+import { BORDERS } from './borders';
 import type { BattleArmy, BattleRequest, Development, Nation, Province, ProvinceFeature, TerrainBand } from './province';
 
 /*
@@ -62,7 +63,10 @@ const BANDS: Record<TerrainBand, { biomes: BiomeId[]; styles: TerrainStyle[]; wa
   ruins: { biomes: ['crystal', 'ash', 'desert'], styles: ['rolling', 'craters'], water: 0.3, hills: 1, forest: 0.1 },
 };
 
-/** Home ground: how each doctrine that has a preference nudges the land it defends. */
+/** Styles an open border keeps from the band (none of the sheer or sea ones). */
+const GENTLE: ReadonlySet<TerrainStyle> = new Set<TerrainStyle>(['rolling', 'river', 'terraces', 'flats', 'craters', 'coast']);
+
+/** Home ground: how each doctrine that has a preference shaped the land of its homeland (a province's starting nation; the defender's when unknown). */
 const HOME_GROUND: Partial<Record<DoctrineId, { water?: number; hills?: number; forest?: number }>> = {
   tidewater: { water: 0.25 },
   leviathan: { water: 0.25 },
@@ -126,17 +130,34 @@ export function generateBattle(req: BattleRequest): GeneratedBattle {
   const land = new Rng(hashSeed(`${province.seed}:land`));
   const band = BANDS[province.band];
   s.map.biome = pick(land, band.biomes);
-  s.map.terrain = pick(land, band.styles);
-  s.map.outline = band.outlines ? pick(land, band.outlines) : 'full';
-  s.map.water = band.water;
-  s.map.hills = band.hills;
-  s.map.forest = band.forest;
-  s.map.mountains = band.mountains ?? 0;
-  s.map.cliffs = band.cliffs ?? 0;
-  const home = HOME_GROUND[defenderNation.doctrine];
+  const border = req.border ? BORDERS[req.border] : null;
+  if (!border) {
+    s.map.terrain = pick(land, band.styles);
+    s.map.outline = band.outlines ? pick(land, band.outlines) : 'full';
+    s.map.water = band.water;
+    s.map.hills = band.hills;
+    s.map.forest = band.forest;
+    s.map.mountains = band.mountains ?? 0;
+    s.map.cliffs = band.cliffs ?? 0;
+  } else {
+    // The border the attack comes over sets the lie of the land; the band keeps the look.
+    const gentle = band.styles.filter((t) => GENTLE.has(t));
+    s.map.terrain = pick(land, border.styles ?? (gentle.length ? gentle : ['rolling']));
+    // A coast province fought over open country or a strait keeps its coastline.
+    const outlines = band.outlines && (req.border === 'strait' || req.border === 'open') ? band.outlines.filter((o) => req.border === 'strait' || o !== 'island') : null;
+    s.map.outline = outlines?.length ? pick(land, outlines) : 'full';
+    s.map.water = clampTo(band.water, border.water);
+    s.map.hills = border.hills ?? Math.min(band.hills, 1.1);
+    s.map.forest = req.border === 'barrens' ? Math.min(band.forest, border.forest ?? 0) : Math.max(band.forest, border.forest ?? 0);
+    s.map.mountains = border.mountains ?? 0;
+    s.map.cliffs = border.cliffs ?? 0;
+  }
+  // The land keeps its homeland's character whoever holds it: a captured province doesn't flood for its new owner.
+  const home = HOME_GROUND[province.homeland ?? defenderNation.doctrine];
   if (home) {
-    // (Rounded, so the link carries them exactly.)
-    s.map.water = round2(clamp01(s.map.water + (home.water ?? 0)));
+    // (Rounded, so the link carries them exactly.) Over a border, home ground stays inside what the border allows: no sea in a dry gorge.
+    const water = clamp01(s.map.water + (home.water ?? 0));
+    s.map.water = round2(border ? clampTo(water, border.water) : water);
     s.map.hills = round2(Math.min(3, s.map.hills + (home.hills ?? 0)));
     s.map.forest = round2(clamp01(s.map.forest + (home.forest ?? 0)));
   }
@@ -234,7 +255,8 @@ function summarize(req: BattleRequest, kind: BattleKind, factions: FactionSettin
   const armies = (f: FactionSettings) => (f.strength ? `, ${f.strength} ${f.strength === 1 ? 'army' : 'armies'}` : '');
   const attackers = factions.slice(1).map((f) => `${f.name} (${base(f)}${armies(f)})`).join(' and ');
   const memory = p.memory.battles > 0 ? `, its ${ordinal(p.memory.battles + 1)} battle` : '';
-  return `${KIND_NAMES[kind]} ${p.name}${memory}: ${attackers} against ${defender.name} (${base(factions[0])}${armies(factions[0])}).`;
+  const way = req.border && kind !== 'meeting' ? ` ${BORDERS[req.border].way}` : '';
+  return `${KIND_NAMES[kind]} ${p.name}${way}${memory}: ${attackers} against ${defender.name} (${base(factions[0])}${armies(factions[0])}).`;
 }
 
 function ordinal(n: number): string {
@@ -244,6 +266,10 @@ function ordinal(n: number): string {
 
 function pick<T>(rng: Rng, list: readonly T[]): T {
   return list[rng.int(0, list.length - 1)];
+}
+
+function clampTo(v: number, [lo, hi]: [number, number]): number {
+  return Math.max(lo, Math.min(hi, v));
 }
 
 function clamp01(v: number): number {

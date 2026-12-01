@@ -2,6 +2,7 @@ import type { DoctrineId } from '../../game/doctrines';
 import type { Style } from '../../game/commander/advice';
 import type { Development, ProvinceFeature, TerrainBand } from '../province';
 import type { CampaignSettings } from '../state';
+import type { BorderKind } from '../borders';
 
 /*
  * A campaign map as authored: provinces with a place on the map, the links
@@ -57,7 +58,8 @@ export interface CampaignMap {
   id: string;
   name: string;
   provinces: MapProvince[];
-  links: [string, string, LinkKind][];
+  /** Each link, and the border between the two (see borders.ts; sea links are straits and river links rivers either way). */
+  links: [string, string, LinkKind, BorderKind?][];
   nations: MapNation[];
   /** The coastline, for maps drawn with one (generated maps); provinces are then the Voronoi cells of their middles, on land. */
   land?: { width: number; height: number; blobs: LandBlob[] };

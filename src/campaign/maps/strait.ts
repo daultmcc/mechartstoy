@@ -8,7 +8,7 @@ import type { CampaignMap } from './types';
  * tied to the mainland by one land bridge. Small enough that a whole
  * campaign runs in seconds with quick-resolve, and every kind of border
  * shows up: open farmland, a mountain pass, a railway, the land bridge and
- * two sea crossings.
+ * two sea crossings. Each link names the country it crosses (borders.ts).
  *
  *          Ardreach (pass) ---- Brincrag (pass)
  *         /        \            /        \
@@ -51,28 +51,29 @@ export const STRAIT: CampaignMap = {
   settings: { winShare: 2 / 3, capitulate: 0 },
   links: [
     // Inside each nation.
-    ['vellmark', 'ardreach', 'land'],
-    ['vellmark', 'kestford', 'land'],
-    ['vellmark', 'morfen', 'land'],
-    ['ardreach', 'kestford', 'land'],
-    ['kestford', 'morfen', 'land'],
-    ['thalgate', 'brincrag', 'land'],
-    ['thalgate', 'caelwold', 'land'],
-    ['thalgate', 'dunmere', 'land'],
-    ['brincrag', 'caelwold', 'land'],
-    ['caelwold', 'dunmere', 'land'],
-    ['eskhold', 'garstead', 'land'],
-    ['eskhold', 'larkmere', 'land'],
-    ['eskhold', 'norbridge', 'land'],
-    ['garstead', 'norbridge', 'land'],
-    ['larkmere', 'norbridge', 'land'],
-    // Borders: the pass, the railway, the land bridge and the strait.
-    ['ardreach', 'brincrag', 'land'],
-    ['kestford', 'caelwold', 'rail'],
-    ['kestford', 'norbridge', 'river'],
-    ['caelwold', 'norbridge', 'river'],
-    ['morfen', 'garstead', 'sea'],
-    ['dunmere', 'larkmere', 'sea'],
+    ['vellmark', 'ardreach', 'land', 'hills'],
+    ['vellmark', 'kestford', 'land', 'open'],
+    ['vellmark', 'morfen', 'land', 'woods'],
+    ['ardreach', 'kestford', 'land', 'hills'],
+    ['kestford', 'morfen', 'land', 'open'],
+    ['thalgate', 'brincrag', 'land', 'canyon'],
+    ['thalgate', 'caelwold', 'land', 'barrens'],
+    ['thalgate', 'dunmere', 'land', 'barrens'],
+    ['brincrag', 'caelwold', 'land', 'hills'],
+    ['caelwold', 'dunmere', 'land', 'canyon'],
+    ['eskhold', 'garstead', 'land', 'open'],
+    ['eskhold', 'larkmere', 'land', 'open'],
+    ['eskhold', 'norbridge', 'land', 'hills'],
+    ['garstead', 'norbridge', 'land', 'open'],
+    ['larkmere', 'norbridge', 'land', 'open'],
+    // Between nations: the mountain pass, the railway, the land bridge (a mountain wall on Cobalt's side,
+    // a river on Crimson's) and the two sea crossings. Both ways onto the land bridge used to be rivers.
+    ['ardreach', 'brincrag', 'land', 'ridge'],
+    ['kestford', 'caelwold', 'rail', 'open'],
+    ['kestford', 'norbridge', 'land', 'ridge'],
+    ['caelwold', 'norbridge', 'river', 'river'],
+    ['morfen', 'garstead', 'sea', 'strait'],
+    ['dunmere', 'larkmere', 'sea', 'strait'],
   ],
 };
 

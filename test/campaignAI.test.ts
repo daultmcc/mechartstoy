@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { strategicAI } from '../src/campaign/ai';
 import { edge, edgeFactor } from '../src/campaign/matchups';
 import { checkOrders, techCost } from '../src/campaign/orders';
-import { winChance } from '../src/campaign/quick';
+import { matchupFactor, winChance } from '../src/campaign/quick';
 import { playCampaign, runCampaigns, summarize } from '../src/campaign/sims';
 import { battleRequest, Campaign, newCampaign, province, raiseArmy, stream } from '../src/campaign/state';
 import { passive, playTurn } from '../src/campaign/turn';
@@ -12,25 +12,25 @@ const ordersFor = (c: Campaign, nation: string) => strategicAI({ nation, campaig
 const army = (c: Campaign, nation: string, where: string) => c.armies.find((a) => a.nation === nation && a.province === where)!;
 
 describe('matchups', () => {
-  it('are even in a mirror, opposite each way round, and Tidewater likes the coast', () => {
-    expect(edge('armour', 'armour', 'coast')).toBe(0);
-    expect(edge('tidewater', 'armour', 'coast')).toBeGreaterThan(0);
-    expect(edge('armour', 'tidewater', 'coast')).toBe(-edge('tidewater', 'armour', 'coast'));
-    expect(edge('tidewater', 'raiders', 'desert')).toBeLessThan(0);
-    expect(edgeFactor('armour', 'raiders', 'temperate')).toBe(1);
+  it('are even in a mirror and opposite each way round', () => {
+    expect(edge('armour', 'armour', 'wet')).toBe(0);
+    expect(edge('armour', 'tidewater', 'wet') + edge('tidewater', 'armour', 'wet')).toBe(0);
+    expect(edgeFactor('armour', 'raiders', 'mixed')).toBe(1);
   });
 
-  it('feed quick-resolve, along with techs', () => {
+  it('feed quick-resolve, along with techs and the ground', () => {
     const c = newCampaign('strait', 'alpha');
     const teal = raiseArmy(c, 'teal', 'garstead', 4);
-    const vsCoast = winChance(battleRequest(c, 'norbridge', [{ army: army(c, 'cobalt', 'kestford'), from: 'kestford' }]));
+    const asked = () => winChance(battleRequest(c, 'norbridge', [{ army: army(c, 'cobalt', 'kestford'), from: 'kestford' }]));
+    const before = asked();
     c.nations.find((n) => n.id === 'cobalt')!.techs.push('frontPlates', 'fasterReload');
-    expect(winChance(battleRequest(c, 'norbridge', [{ army: army(c, 'cobalt', 'kestford'), from: 'kestford' }]))).toBeGreaterThan(vsCoast);
-    // Teal does better attacking on the coast than inland.
-    province(c, 'morfen').band = 'coast';
-    const coast = winChance(battleRequest(c, 'morfen', [{ army: teal, from: 'garstead' }]));
-    province(c, 'morfen').band = 'highland';
-    expect(winChance(battleRequest(c, 'morfen', [{ army: teal, from: 'garstead' }]))).toBeLessThan(coast);
+    expect(asked()).toBeGreaterThan(before);
+    // Teal does better attacking over a strait than over a mountain wall.
+    const link = c.links.find((l) => [l.a, l.b].includes('morfen') && [l.a, l.b].includes('garstead'))!;
+    const overSea = winChance(battleRequest(c, 'morfen', [{ army: teal, from: 'garstead' }]));
+    link.border = 'ridge';
+    expect(winChance(battleRequest(c, 'morfen', [{ army: teal, from: 'garstead' }]))).toBeLessThan(overSea);
+    expect(matchupFactor('tidewater', 'armour', 'wet')).toBeGreaterThan(matchupFactor('tidewater', 'armour', 'dry'));
   });
 });
 

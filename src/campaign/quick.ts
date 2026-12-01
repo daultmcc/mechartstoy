@@ -1,8 +1,10 @@
 import * as DM from '../core/dmath';
 import type { Rng } from '../core/rng';
 import { campFor } from './generator';
+import { Ground, groundOf } from './borders';
 import { edgeFactor } from './matchups';
 import type { BattleRequest } from './province';
+import type { DoctrineId } from '../game/doctrines';
 import type { BattleReport, SideReport } from './report';
 
 /*
@@ -66,6 +68,8 @@ export interface QuickParams {
   join: number;
   /** How a doctrine fares in campaign battles beyond what the rest explains, attacking or defending (1 for even; missing ones count 1). */
   doctrine?: Record<string, number>;
+  /** On top of that, by the ground the battle is fought on (borders.ts): a doctrine strong on wet ground and weak on dry. Missing ones count 1. */
+  ground?: Record<string, Partial<Record<Ground, number>>>;
 }
 
 /** Fitted to the calibration battles of 2026-11-29 (log-likelihood -127 -> -105 over 200 battles; see the PR), rounded. */
@@ -81,6 +85,8 @@ export const QUICK: QuickParams = {
   join: 0.19,
   // Measured on the Strait only (see above); every other doctrine counts as 1.
   doctrine: { armour: 1.05, raiders: 0.95, tidewater: 3.2 },
+  // By ground (borders.ts): fitted on 1,020 real battles over all three maps, with and without borders (2026-11-30).
+  ground: { tidewater: { wet: 2.2, mixed: 1.1, dry: 0.36, high: 0.42 } },
 };
 
 /** The first cut's numbers (PR 3), for comparison. */
@@ -107,17 +113,29 @@ export function weigh(req: BattleRequest, p: QuickParams = QUICK): { defStrength
   const garrison = req.meeting ? 0 : p.garrison[req.province.development];
   const defFactor = req.meeting ? p.camp[campFor(req.defender?.committed ?? 1)] : p.baseFactor[req.province.development];
   const defDoctrine = doctrine(req.defender?.nation ?? req.province.owner);
-  const power = (d: string | undefined) => (d && p.doctrine?.[d]) || 1;
+  const ground = groundOf(req.province.band, req.border);
+  const power = (d: string | undefined) => doctrinePower(d, ground, p);
   const D = Math.max(0.1, (defStrength + garrison) * defFactor * (req.defender && !req.defender.supplied ? p.cutOff : 1) * tech(req.defender?.nation ?? req.province.owner) * power(defDoctrine));
   const weights = req.attackers.map((a) => {
     const d = doctrine(a.nation);
-    const matchup = d && defDoctrine ? edgeFactor(d, defDoctrine, req.province.band) : 1;
+    const matchup = d && defDoctrine ? edgeFactor(d, defDoctrine, ground) : 1;
     const s = p.saturation === Infinity ? a.strength : p.saturation * (1 - DM.exp(-a.strength / p.saturation));
     return s * p.camp[campFor(a.committed)] * (a.supplied ? 1 : p.cutOff) * matchup * tech(a.nation) * power(d);
   });
   const order = [...weights].sort((x, y) => y - x);
   const A = Math.max(0.1, order.reduce((t, w, i) => t + (i === 0 ? w : w * p.join), 0));
   return { defStrength, garrison, D, weights, A };
+}
+
+/** How hard a doctrine fights on a kind of ground, as quick-resolve sees it (1 for even). */
+export function doctrinePower(d: string | undefined, ground: Ground, p: QuickParams = QUICK): number {
+  if (!d) return 1;
+  return (p.doctrine?.[d] || 1) * (p.ground?.[d]?.[ground] || 1);
+}
+
+/** How much more `a` is worth than `b` on that ground (for the strategic AI's sense of a threat). */
+export function matchupFactor(a: DoctrineId, b: DoctrineId, ground: Ground, p: QuickParams = QUICK): number {
+  return (doctrinePower(a, ground, p) / doctrinePower(b, ground, p)) * edgeFactor(a, b, ground);
 }
 
 /** The attackers' chance of winning, as quick-resolve sees it. */

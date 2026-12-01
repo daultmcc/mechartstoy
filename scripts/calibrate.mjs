@@ -44,14 +44,16 @@ const cal = (await runnerImport(join(root, 'src/campaign/calibrate.ts'))).module
 const { rollProvince } = (await runnerImport(join(root, 'src/campaign/roll.ts'))).module;
 const { QUICK } = (await runnerImport(join(root, 'src/campaign/quick.ts'))).module;
 
+/** Campaign scenarios and their maps. */
+const MAPS = { campaign: 'strait', 'campaign-marches': 'marches', 'campaign-longcoast': 'longCoast' };
 let points = [];
 if (opt('--from')) {
   for (const file of opt('--from').split(',')) {
     const run = JSON.parse(readFileSync(resolve(file), 'utf8'));
     for (const b of run.battles) {
-      if (!b.report || (b.scenario !== 'campaign' && b.scenario !== 'province')) continue;
+      if (!b.report || !(b.scenario in MAPS || b.scenario === 'province')) continue;
       const n = Number(b.seed.split('-').pop());
-      const req = b.scenario === 'campaign' ? cal.campaignRequest(n) : rollProvince(String(n));
+      const req = b.scenario === 'province' ? rollProvince(String(n)) : cal.campaignRequest(n, MAPS[b.scenario]);
       const r = b.report;
       points.push({ scenario: b.scenario, n, req: cal.slim(req), winner: r.winner, how: r.how, minutes: r.minutes, sides: r.sides });
     }

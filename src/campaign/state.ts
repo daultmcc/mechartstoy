@@ -1,7 +1,9 @@
+import type { DoctrineId } from '../game/doctrines';
 import { hashSeed, Rng } from '../core/rng';
 import type { MapEdge } from '../game/baseTiers';
 import { CAMPAIGN_MAPS } from './maps';
 import type { CampaignMap, LinkKind } from './maps/types';
+import { BorderKind, fixedBorder, isBorderKind } from './borders';
 import { BattleArmy, BattleRequest, Development, freshMemory, Nation, Province, PROVINCE_FEATURES, TERRAIN_BANDS } from './province';
 
 /*
@@ -25,12 +27,16 @@ export interface CampaignProvince extends Province {
   y: number;
   /** The development it rebuilds towards after a battle: what it started the campaign with. */
   home: Development;
+  /** The nation it started the campaign in: its home ground stays with the land, whoever holds it. Unset on older saves (then the holder's). */
+  homeNation?: string;
 }
 
 export interface Link {
   a: string;
   b: string;
   kind: LinkKind;
+  /** The country between them, which an attack crosses (see borders.ts); unset on saves from before borders. */
+  border?: BorderKind;
 }
 
 export interface NationState extends Nation {
@@ -178,8 +184,12 @@ export function newCampaign(mapId: string, seed: string, settings: Partial<Campa
     x: p.x,
     y: p.y,
     home: p.development,
+    homeNation: p.nation,
   }));
-  const links = map.links.map(([a, b, kind]) => ({ a, b, kind }));
+  const links: Link[] = map.links.map(([a, b, kind, border]) => {
+    const k = border ?? fixedBorder(kind);
+    return k ? { a, b, kind, border: k } : { a, b, kind };
+  });
   const c: Campaign = {
     version: CAMPAIGN_VERSION,
     seed,
@@ -249,6 +259,11 @@ export function linkBetween(c: Campaign, a: string, b: string): LinkKind | null 
   return c.links.find((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))?.kind ?? null;
 }
 
+/** The border between two provinces, or null if they aren't neighbours or it has none (see borders.ts). */
+export function borderBetween(c: Campaign, a: string, b: string): BorderKind | null {
+  return c.links.find((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a))?.border ?? null;
+}
+
 /** The armies in a province, in the order they were raised. */
 export function armiesIn(c: Campaign, id: string): Army[] {
   return c.armies.filter((a) => a.province === id);
@@ -298,20 +313,23 @@ export function battleRequest(c: Campaign, target: string, attackers: { army: Ar
     : null;
   if (defender) defender.committed = commitment(defender.strength);
   const involved = new Set([p.owner, ...attackers.map((a) => a.army.nation)]);
+  // The ground is the border the first attacker comes over.
+  const border = attackers.length ? borderBetween(c, attackers[0].from, target) : null;
   return {
-    province: toProvince(p),
+    province: toProvince(p, p.homeNation ? c.nations.find((n) => n.id === p.homeNation)?.doctrine : undefined),
     nations: c.nations.filter((n) => involved.has(n.id)).map(toNation),
     turn: c.turn,
     attackers: attackers.map((a) => toBattle(a.army, a.from)),
     defender,
     reserve: owner.reserve,
     ...(meeting ? { meeting: true } : {}),
+    ...(border ? { border } : {}),
   };
 }
 
 /** The generator's view of a province (the campaign's extra fields left off). */
-function toProvince(p: CampaignProvince): Province {
-  return { id: p.id, name: p.name, seed: p.seed, band: p.band, features: [...p.features], development: p.development, owner: p.owner, capital: p.capital, memory: structuredClone(p.memory) };
+function toProvince(p: CampaignProvince, homeland?: DoctrineId): Province {
+  return { id: p.id, name: p.name, seed: p.seed, band: p.band, features: [...p.features], development: p.development, owner: p.owner, capital: p.capital, ...(homeland ? { homeland } : {}), memory: structuredClone(p.memory) };
 }
 
 function toNation(n: NationState): Nation {
@@ -351,7 +369,10 @@ export function checkCampaign(c: Campaign): string[] {
     if (!(p.development >= 0 && p.development <= 4)) out.push(`province ${p.id} development ${p.development}`);
     if (!(p.memory.heat >= 0 && p.memory.heat <= 1)) out.push(`province ${p.id} heat ${p.memory.heat}`);
   }
-  for (const l of c.links) if (!ids.has(l.a) || !ids.has(l.b) || l.a === l.b) out.push(`bad link ${l.a}-${l.b}`);
+  for (const l of c.links) {
+    if (!ids.has(l.a) || !ids.has(l.b) || l.a === l.b) out.push(`bad link ${l.a}-${l.b}`);
+    if (l.border !== undefined && !isBorderKind(l.border)) out.push(`bad border ${l.a}-${l.b}`);
+  }
   const armyIds = new Set<string>();
   const perProvince = new Map<string, number>();
   for (const a of c.armies) {

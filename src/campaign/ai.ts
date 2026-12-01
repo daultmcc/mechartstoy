@@ -1,10 +1,10 @@
 import type { Rng } from '../core/rng';
 import type { Style } from '../game/commander/advice';
 import { openTechs, TechId } from '../game/techs';
-import { edgeFactor } from './matchups';
+import { groundOf } from './borders';
 import { MAX_ARMY, Order, RAISE_DEVELOPMENT, techCost } from './orders';
-import { QUICK, winChance } from './quick';
-import { Army, armiesIn, attacksFor, battleRequest, Campaign, CampaignProvince, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, Stance } from './state';
+import { matchupFactor, QUICK, winChance } from './quick';
+import { Army, armiesIn, attacksFor, battleRequest, borderBetween, Campaign, CampaignProvince, MAX_ARMIES_PER_PROVINCE, nationOf, neighbours, province, Stance } from './state';
 import type { DecisionMaker } from './turn';
 import { reach, reserveCap } from './turn';
 
@@ -85,7 +85,9 @@ function decide(c: Campaign, nation: string, rng: Rng): Order[] {
     let t = 0;
     for (const [q, far] of hops(c, p.id)) {
       if (far < 1 || far > 2) continue;
-      for (const e of armiesIn(c, q)) if (e.nation !== nation) t += e.strength * edgeFactor(doctrineOf(e.nation), me.doctrine, p.band) * (far === 1 ? 1 : 0.5);
+      // On the ground of the border they'd come over (or, a border further, the province's own).
+      const ground = groundOf(p.band, far === 1 ? borderBetween(c, q, p.id) : null);
+      for (const e of armiesIn(c, q)) if (e.nation !== nation) t += e.strength * matchupFactor(doctrineOf(e.nation), me.doctrine, ground) * (far === 1 ? 1 : 0.5);
     }
     threat.set(p.id, t);
     const here = mine.filter((a) => a.province === p.id).reduce((s, a) => s + a.strength, 0);
