@@ -277,7 +277,7 @@ type Render = (rate: number, rnd: () => number, v: number) => Float32Array;
 const SOUNDS: Record<SoundId, Render> = {
   // Small arms. Real gunshots carry about 40% of their energy below 250 Hz (the muzzle blast);
   // the crack is brief and the body broad, never a narrow ring. Measured against recordings,
-  // see docs/audio.md.
+  // see docs/systems/audio.md.
   rifle: (rate, rnd, v) => {
     const n = Math.round(0.9 * rate);
     const punch = envelope(sweep(n, rate, 110 - v * 10, 42), rate, 0.001, 0.035);
